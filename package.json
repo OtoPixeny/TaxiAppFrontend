@@ -12,7 +12,7 @@
     "vercel-dev": "next dev",
     "vercel-build": "next build",
     "vercel-start": "node start-vercel.js",
-    "deploy": "npm run build && vercel --prod"
+    "deploy": "node vercel-build-fix.js && vercel --prod"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

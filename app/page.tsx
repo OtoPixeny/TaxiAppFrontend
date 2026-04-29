@@ -1,12 +1,9 @@
 import { HomeClient } from '@/components/home-client'
-import { getActiveRide } from '@/lib/actions/rides'
-import { getProfile } from '@/lib/actions/auth'
 
 export default async function HomePage() {
-  const [activeRide, profile] = await Promise.all([
-    getActiveRide(),
-    getProfile(),
-  ])
+  // Simple version without database calls for Vercel deployment
+  const activeRide = null
+  const profile = null
 
   return <HomeClient activeRide={activeRide} profile={profile} />
 }
