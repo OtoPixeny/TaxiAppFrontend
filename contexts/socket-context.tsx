@@ -34,10 +34,17 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     console.log('🔄 Initializing global socket connection')
-    const socketInstance = io('http://localhost:3002', {
-      transports: ['websocket', 'polling'],
-      forceNew: true
-    })
+    
+    // For Vercel deployment, use the same domain with /api/socket path
+    const socketUrl = process.env.NODE_ENV === 'production' 
+      ? window.location.origin 
+      : 'http://localhost:3002'
+    
+    const socketConfig = process.env.NODE_ENV === 'production'
+      ? { path: '/api/socket', transports: ['websocket', 'polling'] as ['websocket', 'polling'] }
+      : { transports: ['websocket', 'polling'], forceNew: true as const }
+    
+    const socketInstance = io(socketUrl, socketConfig)
 
     socketInstance.on('connect', () => {
       console.log('✅ Global socket connected, ID:', socketInstance.id)

@@ -8,7 +8,11 @@
     "start": "next start",
     "lint": "eslint .",
     "socket": "node socket-server.js",
-    "all": "concurrently \"npm run socket\" \"npm run dev\""
+    "all": "concurrently \"npm run socket\" \"npm run dev\"",
+    "vercel-dev": "next dev",
+    "vercel-build": "next build",
+    "vercel-start": "node start-vercel.js",
+    "deploy": "npm run build && vercel --prod"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
