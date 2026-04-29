@@ -9,7 +9,7 @@ import { BottomSheet } from './bottom-sheet'
 import { RideBooking } from './ride-booking'
 import { ActiveRide } from './active-ride'
 import { BottomNav } from './bottom-nav'
-import { useSocket } from '@/hooks/use-socket'
+import { useSocketContext } from '@/contexts/socket-context'
 import type { Ride, Profile, Location } from '@/lib/types'
 
 interface HomeClientProps {
@@ -23,25 +23,40 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
   const [dropoff, setDropoff] = useState<Location | null>(null)
   const [userLocation, setUserLocation] = useState<Location | null>(null)
   const [driverLocation, setDriverLocation] = useState<Location | null>(null)
-  const [currentRide, setCurrentRide] = useState<Ride | null>(activeRide)
+  const [sheetSnap, setSheetSnap] = useState(0)
+  const [currentActiveRide, setCurrentActiveRide] = useState<Ride | null>(activeRide)
+  
+  // Listen for socket updates
+  const { rideStatus, socket } = useSocketContext()
 
-  // Initialize socket for real-time updates
-  const { rideStatus, isConnected } = useSocket('rider', profile?.id)
-
-  // Handle real-time ride status updates
+  // Connect rider to socket when profile is available
   useEffect(() => {
-    console.log('Ride status changed:', rideStatus, 'Current ride:', currentRide)
-    if (rideStatus === 'accepted' && currentRide) {
-      console.log('Ride accepted by driver, refreshing page...')
-      // Refresh the page to get updated ride data with driver info
-      router.refresh()
+    if (profile?.id && socket?.connected) {
+      console.log('🏃 Connecting rider to socket:', profile.id)
+      socket.emit('rider-connect', profile.id)
     }
-  }, [rideStatus, currentRide, router])
+  }, [profile?.id, socket?.connected])
 
-  // Update current ride when prop changes
+  // Update ride status when socket receives update
   useEffect(() => {
-    setCurrentRide(activeRide)
-  }, [activeRide])
+    if (!currentActiveRide || !rideStatus) return
+    
+    console.log('Socket status update:', rideStatus, 'Current ride status:', currentActiveRide.status)
+    
+    if (rideStatus === 'accepted' && currentActiveRide.status === 'pending') {
+      console.log('Ride accepted via socket in HomeClient, updating status')
+      setCurrentActiveRide(prev => prev ? { ...prev, status: 'accepted' } : null)
+    } else if (rideStatus === 'arriving' && currentActiveRide.status === 'accepted') {
+      console.log('Driver arriving via socket, updating status')
+      setCurrentActiveRide(prev => prev ? { ...prev, status: 'arriving' } : null)
+    } else if (rideStatus === 'in_progress' && currentActiveRide.status === 'arriving') {
+      console.log('Trip started via socket, updating status')
+      setCurrentActiveRide(prev => prev ? { ...prev, status: 'in_progress' } : null)
+    } else if (rideStatus === 'completed' && currentActiveRide.status === 'in_progress') {
+      console.log('Trip completed via socket, updating status')
+      setCurrentActiveRide(prev => prev ? { ...prev, status: 'completed' } : null)
+    }
+  }, [rideStatus, currentActiveRide])
 
   // Get user's current location
   useEffect(() => {
@@ -61,31 +76,36 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
     }
   }, [])
 
+  // Sync currentActiveRide with prop
+  useEffect(() => {
+    setCurrentActiveRide(activeRide)
+  }, [activeRide])
+
   // Set up locations from active ride
   useEffect(() => {
-    if (currentRide) {
+    if (currentActiveRide) {
       setPickup({
-        lat: currentRide.pickup_lat,
-        lng: currentRide.pickup_lng,
-        address: currentRide.pickup_address,
+        lat: currentActiveRide.pickup_lat,
+        lng: currentActiveRide.pickup_lng,
+        address: currentActiveRide.pickup_address,
       })
       setDropoff({
-        lat: currentRide.dropoff_lat,
-        lng: currentRide.dropoff_lng,
-        address: currentRide.dropoff_address,
+        lat: currentActiveRide.dropoff_lat,
+        lng: currentActiveRide.dropoff_lng,
+        address: currentActiveRide.dropoff_address,
       })
 
       // Simulate driver location if ride is accepted
-      if (currentRide.driver && (currentRide.status === 'accepted' || currentRide.status === 'arriving')) {
-        if (currentRide.driver.current_lat && currentRide.driver.current_lng) {
+      if (currentActiveRide.driver && (currentActiveRide.status === 'accepted' || currentActiveRide.status === 'arriving')) {
+        if (currentActiveRide.driver.current_lat && currentActiveRide.driver.current_lng) {
           setDriverLocation({
-            lat: currentRide.driver.current_lat,
-            lng: currentRide.driver.current_lng,
+            lat: currentActiveRide.driver.current_lat,
+            lng: currentActiveRide.driver.current_lng,
           })
         }
       }
     }
-  }, [currentRide])
+  }, [currentActiveRide])
 
   const handleLocationsChange = (newPickup: Location | null, newDropoff: Location | null) => {
     setPickup(newPickup)
@@ -96,23 +116,12 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
     router.refresh()
   }
 
-  const handleMapClick = (location: Location) => {
-    // If no pickup is set, set it as pickup
-    if (!pickup) {
-      setPickup(location)
-      handleLocationsChange(location, dropoff)
-    } 
-    // If pickup is set but no dropoff, set it as dropoff
-    else if (!dropoff) {
-      setDropoff(location)
-      handleLocationsChange(pickup, location)
-    }
-    // If both are set, reset and set new pickup
-    else {
-      setPickup(location)
-      setDropoff(null)
-      handleLocationsChange(location, null)
-    }
+  const handleSheetExpand = () => {
+    setSheetSnap(1) // Expand to second snap point (0.55)
+  }
+
+  const handleSheetMinimize = () => {
+    setSheetSnap(0) // Return to first snap point (0.35)
   }
 
   return (
@@ -122,27 +131,27 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
         <div className="flex items-center justify-between px-4 py-3">
           <Link 
             href="/profile"
-            className="w-10 h-10 bg-card rounded-full flex items-center justify-center shadow-lg pointer-events-auto"
+            className="w-10 h-10 bg-card rounded-xl flex items-center justify-center shadow-lg pointer-events-auto"
           >
             <Menu className="w-5 h-5 text-foreground" />
           </Link>
           
-          <div className="bg-card px-4 py-2 rounded-full shadow-lg pointer-events-auto">
-            <span className="font-bold text-primary">Go</span>
-            <span className="font-bold text-foreground">Taxi</span>
+          <div className="bg-card px-4 py-2 rounded-xl shadow-lg pointer-events-auto">
+            <span className="font-bold text-primary">Batumi</span>
+            <span className="font-bold text-foreground">.Go</span>
           </div>
 
           {profile ? (
             <Link
               href="/profile"
-              className="w-10 h-10 bg-primary rounded-full flex items-center justify-center shadow-lg text-primary-foreground font-bold pointer-events-auto"
+              className="w-10 h-10 rounded-full flex items-center justify-center font-bold pointer-events-auto"
             >
-              {profile.full_name?.charAt(0) || '?'}
+              <img src="https://i.imgur.com/EM5LKTx.jpeg" className='w-10 h-10 rounded-xl flex items-center justify-center font-bold pointer-events-auto'></img>
             </Link>
           ) : (
             <Link
               href="/auth/login"
-              className="bg-card px-4 py-2 rounded-full shadow-lg text-sm font-medium text-foreground pointer-events-auto"
+              className="bg-card px-4 py-2 rounded-xl shadow-lg text-sm font-medium text-foreground pointer-events-auto"
             >
               Sign In
             </Link>
@@ -156,24 +165,23 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
         dropoff={dropoff}
         userLocation={userLocation}
         driverLocation={driverLocation}
-        onMapClick={handleMapClick}
         className="flex-1"
       />
 
       {/* Bottom Sheet */}
       <BottomSheet
-        snapPoints={currentRide ? [0.35, 0.6] : [0.35, 0.55, 0.85]}
-        defaultSnap={currentRide ? 0 : 0}
+        snapPoints={currentActiveRide ? [0.35, 0.6] : [0.35, 0.55, 0.85]}
+        defaultSnap={currentActiveRide ? 0 : sheetSnap}
       >
-        {currentRide ? (
-          <ActiveRide ride={currentRide} onCancel={handleRideCancel} />
+        {currentActiveRide ? (
+          <ActiveRide ride={currentActiveRide} onCancel={handleRideCancel} />
         ) : (
-          <RideBooking onLocationsChange={handleLocationsChange} />
+          <RideBooking onLocationsChange={handleLocationsChange} onSheetExpand={handleSheetExpand} onSheetMinimize={handleSheetMinimize} />
         )}
       </BottomSheet>
 
       {/* Bottom Navigation - only show when not in active ride */}
-      {!currentRide && <BottomNav />}
+      {!currentActiveRide && <BottomNav />}
     </div>
   )
 }

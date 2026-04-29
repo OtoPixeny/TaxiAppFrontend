@@ -53,7 +53,7 @@ export default async function HistoryPage() {
                   </span>
                 </div>
                 <span className="text-sm text-muted-foreground">
-                  {new Date(ride.created_at).toLocaleDateString()}
+                  {new Date(ride.created_at).toLocaleDateString('ka-GE')}
                 </span>
               </div>
 

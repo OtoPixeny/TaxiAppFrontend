@@ -3,7 +3,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Ride } from '@/lib/types'
-import { mockActiveRide } from '@/lib/mock-data'
 
 export async function createRide(data: {
   pickup_address: string
@@ -17,12 +16,16 @@ export async function createRide(data: {
   duration_minutes: number
   payment_method: 'cash' | 'card'
 }) {
+  console.log('🚗 Creating ride with data:', data)
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
   if (!user) {
-    return { error: 'Please log in' }
+    console.log('❌ No user authenticated')
+    return { error: 'Please authenticate' }
   }
+  
+  console.log('✅ User authenticated:', user.id)
 
   const { data: ride, error } = await supabase
     .from('rides')
@@ -31,11 +34,37 @@ export async function createRide(data: {
       status: 'pending',
       ...data,
     })
-    .select()
+    .select(`
+      *,
+      rider:profiles(id, full_name, phone)
+    `)
     .single()
 
   if (error) {
+    console.log('❌ Database error:', error.message)
     return { error: error.message }
+  }
+
+  console.log('✅ Ride created in database:', ride.id)
+
+  // Emit socket event to find drivers
+  try {
+    console.log('📡 Sending ride request to socket server...')
+    const response = await fetch('http://localhost:3002/request-ride', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(ride),
+    })
+    
+    if (response.ok) {
+      console.log('✅ Ride request sent to socket server')
+    } else {
+      console.log('❌ Socket server responded with error:', response.status)
+    }
+  } catch (err) {
+    console.log('❌ Socket notification failed:', err)
   }
 
   revalidatePath('/')
@@ -43,63 +72,48 @@ export async function createRide(data: {
 }
 
 export async function getRides(): Promise<Ride[]> {
-  try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    
-    if (!user) return []
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  
+  if (!user) return []
 
-    const { data: rides, error } = await supabase
-      .from('rides')
-      .select(`
+  const { data: rides } = await supabase
+    .from('rides')
+    .select(`
+      *,
+      driver:drivers(
         *,
-        driver:drivers(
-          *,
-          profile:profiles!user_id(*)
-        )
-      `)
-      .eq('rider_id', user.id)
-      .order('created_at', { ascending: false })
+        profile:profiles(*)
+      )
+    `)
+    .eq('rider_id', user.id)
+    .order('created_at', { ascending: false })
 
-    if (error) {
-      console.error('Error fetching rides:', error)
-      return []
-    }
-
-    return (rides || []) as Ride[]
-  } catch (error) {
-    console.error('Unexpected error in getRides:', error)
-    return []
-  }
+  return (rides || []) as Ride[]
 }
 
 export async function getActiveRide(): Promise<Ride | null> {
-  try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    
-    if (!user) return mockActiveRide
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  
+  if (!user) return null
 
-    const { data: ride } = await supabase
-      .from('rides')
-      .select(`
+  const { data: ride } = await supabase
+    .from('rides')
+    .select(`
+      *,
+      driver:drivers(
         *,
-        driver:drivers(
-          *,
-          profile:profiles!user_id(*)
-        )
-      `)
-      .eq('rider_id', user.id)
-      .in('status', ['pending', 'accepted', 'arriving', 'in_progress'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .single()
+        profile:profiles(*)
+      )
+    `)
+    .eq('rider_id', user.id)
+    .in('status', ['pending', 'accepted', 'arriving', 'in_progress'])
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .single()
 
-    return ride as Ride | null
-  } catch (error) {
-    console.log('Supabase not configured, using mock active ride')
-    return mockActiveRide
-  }
+  return ride as Ride | null
 }
 
 export async function cancelRide(rideId: string) {
@@ -107,7 +121,7 @@ export async function cancelRide(rideId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   
   if (!user) {
-    return { error: 'Please log in' }
+    return { error: 'Please authenticate' }
   }
 
   const { error } = await supabase
@@ -129,7 +143,7 @@ export async function rateRide(rideId: string, rating: number, comment?: string)
   const { data: { user } } = await supabase.auth.getUser()
   
   if (!user) {
-    return { error: 'Please log in' }
+    return { error: 'Please authenticate' }
   }
 
   // Get ride to find driver
@@ -143,7 +157,7 @@ export async function rateRide(rideId: string, rating: number, comment?: string)
     return { error: 'Driver not found' }
   }
 
-  const driverUserId = (ride.driver as any).user_id as string
+  const driverUserId = (ride.driver as { user_id: string }).user_id
 
   const { error } = await supabase
     .from('ride_ratings')

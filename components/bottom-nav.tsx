@@ -14,18 +14,18 @@ export function BottomNav() {
   const pathname = usePathname()
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border safe-bottom z-[1001]">
-      <div className="flex items-center justify-around py-2">
+    <nav style={{display:'none'}} className="none bottom-0 left-0 right-0 bg-card border-t border-border safe-bottom z-[1002] h-auto min-h-[80px]">
+      <div className="flex items-center justify-around py-auto min-h-[80px] h-full px-4">
         {navItems.map((item) => {
           const isActive = pathname === item.href
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-1 px-6 py-2 rounded-xl transition-colors ${
+              className={`flex flex-col items-center justify-center gap-1 px-6 py-auto rounded-xl transition-colors flex-1 h-full min-h-[60px] ${
                 isActive
                   ? 'text-primary'
-                  : 'text-muted-foreground hover:text-foreground'
+                  : 'text-muted-foreground hover:text-foreground' 
               }`}
             >
               <item.icon className="w-6 h-6" />

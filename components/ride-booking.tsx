@@ -1,26 +1,29 @@
 'use client'
 
-import { useState, useTransition, useEffect } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, CreditCard, Banknote, Loader2 } from 'lucide-react'
 import { LocationInput } from './location-input'
 import { RideOption } from './ride-option'
 import { createRide } from '@/lib/actions/rides'
-import { useSocket } from '@/hooks/use-socket'
-import { getProfile } from '@/lib/actions/auth'
-import type { Location, Ride } from '@/lib/types'
+import { useSocketContext } from '@/contexts/socket-context'
+import type { Location, Profile } from '@/lib/types'
 
 interface RideBookingProps {
   onLocationsChange: (pickup: Location | null, dropoff: Location | null) => void
+  onSelectionModeChange?: (mode: 'pickup' | 'dropoff', enabled: boolean) => void
+  onSheetExpand?: () => void
+  onSheetMinimize?: () => void
+  profile?: Profile | null
 }
 
 const rideOptions = [
-  { id: 'economy', name: 'Economy', description: 'Cheap and fast', multiplier: 1 },
-  { id: 'comfort', name: 'Comfort', description: 'More space', multiplier: 1.5 },
-  { id: 'xl', name: 'XL', description: '4+ passengers', multiplier: 2 },
+  { id: 'economy', name: 'ეკონომი', description: 'იაფი და სწრაფი', multiplier: 1 },
+  { id: 'comfort', name: 'კომფორტი', description: 'მეტი სივრცე', multiplier: 1.5 },
+  { id: 'xl', name: 'XL', description: '4+ მგზავრი', multiplier: 2 },
 ]
 
-export function RideBooking({ onLocationsChange }: RideBookingProps) {
+export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize, profile }: RideBookingProps) {
   const router = useRouter()
   const [pickup, setPickup] = useState<Location | null>(null)
   const [dropoff, setDropoff] = useState<Location | null>(null)
@@ -28,10 +31,8 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash')
   const [step, setStep] = useState<'location' | 'options' | 'confirm'>('location')
   const [isPending, startTransition] = useTransition()
-  const [profile, setProfile] = useState<any>(null)
-  const [isFindingDriver, setIsFindingDriver] = useState(false)
   
-  const { requestRide, rideStatus, error, isConnected } = useSocket('rider', profile?.id)
+  const { requestRide, isConnected } = useSocketContext()
 
   const handlePickupChange = (location: Location | null) => {
     setPickup(location)
@@ -42,23 +43,6 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
     setDropoff(location)
     onLocationsChange(pickup, location)
   }
-
-  // Get user profile
-  useEffect(() => {
-    const getProfileData = async () => {
-      try {
-        const profileData = await getProfile()
-        setProfile(profileData)
-      } catch (error) {
-        console.error('Error getting profile:', error)
-        // Use mock data if profile fails
-        import('@/lib/mock-data').then(({ mockProfile }) => {
-          setProfile(mockProfile)
-        })
-      }
-    }
-    getProfileData()
-  }, [])
 
   // Calculate distance and price
   const calculateDistance = () => {
@@ -91,14 +75,12 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
   const handleBook = () => {
     if (!pickup || !dropoff) return
 
-    setIsFindingDriver(true)
-
     startTransition(async () => {
       const result = await createRide({
-        pickup_address: pickup.address || 'Unknown address',
+        pickup_address: pickup.address || 'უცნობი მისამართი',
         pickup_lat: pickup.lat,
         pickup_lng: pickup.lng,
-        dropoff_address: dropoff.address || 'Unknown address',
+        dropoff_address: dropoff.address || 'უცნობი მისამართი',
         dropoff_lat: dropoff.lat,
         dropoff_lng: dropoff.lng,
         estimated_price: estimatedPrice,
@@ -108,57 +90,75 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
       })
 
       if (result.error) {
-        setIsFindingDriver(false)
-        if (result.error.includes('authorization')) {
+        if (result.error.includes('ავტორიზაცია')) {
           router.push('/auth/login')
         }
         return
       }
 
-      // Send ride request via WebSocket
+      // Send ride request via socket
       if (result.ride) {
-        requestRide(result.ride as Ride)
+        console.log('Ride created, checking socket connection...')
+        
+        if (isConnected) {
+          console.log('✅ Socket connected, sending ride request:', result.ride)
+          requestRide(result.ride)
+        } else {
+          console.log('⏳ Socket not connected, waiting...')
+          
+          // Wait for socket to connect (max 5 seconds)
+          let attempts = 0
+          const checkInterval = setInterval(() => {
+            attempts++
+            console.log(`Checking connection... attempt ${attempts}`)
+            
+            if (isConnected) {
+              console.log('✅ Socket reconnected, sending ride request:', result.ride)
+              requestRide(result.ride)
+              clearInterval(checkInterval)
+            } else if (attempts >= 10) { // 10 attempts * 500ms = 5 seconds
+              console.log('❌ Socket failed to connect, ride request not sent')
+              clearInterval(checkInterval)
+            }
+          }, 500)
+        }
       }
+
+      router.push('/ride/' + result.ride?.id)
     })
   }
 
-  // Handle ride status changes
-  useEffect(() => {
-    if (rideStatus === 'accepted') {
-      setIsFindingDriver(false)
-      router.refresh()
-    } else if (rideStatus === 'no_drivers' || rideStatus === 'timeout') {
-      setIsFindingDriver(false)
-    }
-  }, [rideStatus, router])
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 mb-5">
       {step === 'location' && (
         <>
-          <h2 className="text-xl font-bold text-foreground">Where are you going?</h2>
+          <h2 className="text-xl font-bold text-foreground">Whare To?</h2>
           
           <div className="space-y-3">
             <LocationInput
-              placeholder="From?"
+              placeholder="from?"
               value={pickup}
               onChange={handlePickupChange}
               icon="pickup"
+              onFocus={() => !pickup && onSheetExpand?.()}
+              onBlur={() => onSheetMinimize?.()}
             />
             <LocationInput
-              placeholder="To?"
+              placeholder="to?"
               value={dropoff}
               onChange={handleDropoffChange}
               icon="dropoff"
+              onFocus={() => !dropoff && onSheetExpand?.()}
+              onBlur={() => onSheetMinimize?.()}
             />
           </div>
 
           {pickup && dropoff && (
             <button
               onClick={handleContinue}
-              className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-semibold flex items-center justify-center gap-2"
+              className="w-full bg-primary text-primary-foreground py-auto rounded-xl font-semibold flex items-center justify-center gap-2 min-h-[56px]"
             >
-              Continue
+              გაგრძელება
               <ArrowRight className="w-5 h-5" />
             </button>
           )}
@@ -168,12 +168,12 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
       {step === 'options' && (
         <>
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-foreground">Choose a car</h2>
+            <h2 className="text-xl font-bold text-foreground">აირჩიე მანქანა</h2>
             <button
               onClick={() => setStep('location')}
               className="text-sm text-primary"
             >
-              Change
+              შეცვლა
             </button>
           </div>
 
@@ -194,32 +194,30 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
 
           <button
             onClick={handleContinue}
-            className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-semibold"
+            className="w-full bg-primary text-primary-foreground py-auto rounded-2xl font-semibold min-h-[56px]"
           >
-            Book - {estimatedPrice.toFixed(2)} ₾
+            შეკვეთა - {estimatedPrice.toFixed(2)} ₾
           </button>
         </>
       )}
 
       {step === 'confirm' && (
         <>
-          <h2 className="text-xl font-bold text-foreground">
-            {isFindingDriver ? 'Finding driver...' : 'Confirm booking'}
-          </h2>
+          <h2 className="text-xl font-bold text-foreground">დაადასტურე შეკვეთა</h2>
 
           {/* Route Summary */}
           <div className="bg-secondary rounded-2xl p-4 space-y-3">
             <div className="flex items-start gap-3">
-              <div className="w-3 h-3 rounded-full bg-green-500 mt-1.5" />
+              <div className="w-3 h-3 rounded-xl bg-green-500 mt-1.5" />
               <div>
-                <div className="text-xs text-muted-foreground">From</div>
+                <div className="text-xs text-muted-foreground">საიდან</div>
                 <div className="font-medium">{pickup?.address}</div>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <div className="w-3 h-3 rounded-full bg-red-500 mt-1.5" />
+              <div className="w-3 h-3 rounded-xl bg-red-500 mt-1.5" />
               <div>
-                <div className="text-xs text-muted-foreground">To</div>
+                <div className="text-xs text-muted-foreground">სად</div>
                 <div className="font-medium">{dropoff?.address}</div>
               </div>
             </div>
@@ -227,7 +225,7 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
 
           {/* Payment Method */}
           <div className="space-y-2">
-            <div className="text-sm font-medium text-muted-foreground">Payment method</div>
+            <div className="text-sm font-medium text-muted-foreground">გადახდის მეთოდი</div>
             <div className="flex gap-3">
               <button
                 onClick={() => setPaymentMethod('cash')}
@@ -238,7 +236,7 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
                 }`}
               >
                 <Banknote className="w-5 h-5" />
-                Cash
+                ნაღდი
               </button>
               <button
                 onClick={() => setPaymentMethod('card')}
@@ -249,7 +247,7 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
                 }`}
               >
                 <CreditCard className="w-5 h-5" />
-                Card
+                ბარათი
               </button>
             </div>
           </div>
@@ -257,42 +255,30 @@ export function RideBooking({ onLocationsChange }: RideBookingProps) {
           {/* Price Summary */}
           <div className="bg-secondary rounded-2xl p-4">
             <div className="flex justify-between items-center">
-              <span className="text-muted-foreground">Estimated price</span>
+              <span className="text-muted-foreground">სავარაუდო ფასი</span>
               <span className="text-2xl font-bold">{estimatedPrice.toFixed(2)} ₾</span>
             </div>
             <div className="text-sm text-muted-foreground mt-1">
-              {distance.toFixed(1)} km • ~{estimatedDuration} min
+              {distance.toFixed(1)} კმ • ~{estimatedDuration} წუთი
             </div>
           </div>
-
-          {error && (
-            <div className="bg-destructive/10 border border-destructive text-destructive p-3 rounded-xl text-sm">
-              {error}
-            </div>
-          )}
 
           <div className="flex gap-3">
             <button
               onClick={() => setStep('options')}
-              disabled={isFindingDriver}
-              className="flex-1 bg-secondary text-foreground py-4 rounded-2xl font-semibold disabled:opacity-50"
+              className="flex-1 bg-secondary text-foreground py-auto rounded-2xl font-semibold min-h-[56px]"
             >
-              Back
+              უკან
             </button>
             <button
               onClick={handleBook}
-              disabled={isPending || isFindingDriver}
-              className="flex-1 bg-primary text-primary-foreground py-4 rounded-2xl font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
+              disabled={isPending}
+              className="flex-1 bg-primary text-primary-foreground py-auto rounded-2xl font-semibold flex items-center justify-center gap-2 disabled:opacity-50 min-h-[56px]"
             >
-              {isFindingDriver ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  Finding driver...
-                </>
-              ) : isPending ? (
+              {isPending ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
-                'Confirm'
+                'დადასტურება'
               )}
             </button>
           </div>

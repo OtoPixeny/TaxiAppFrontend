@@ -42,8 +42,8 @@ export default function LoginPage() {
         {/* Logo */}
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold">
-            <span className="text-primary">Go</span>
-            <span className="text-foreground">Taxi</span>
+            <span className="text-primary">Batumi</span>
+            <span className="text-foreground">Go</span>
           </h1>
           <p className="text-muted-foreground mt-2">Sign in to your account</p>
         </div>

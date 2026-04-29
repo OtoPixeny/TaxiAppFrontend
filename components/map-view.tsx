@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import type { Location } from '@/lib/types'
 
@@ -20,6 +20,10 @@ const Polyline = dynamic(
   () => import('react-leaflet').then((mod) => mod.Polyline),
   { ssr: false }
 )
+const Tooltip = dynamic(
+  () => import('react-leaflet').then((mod) => mod.Tooltip),
+  { ssr: false }
+)
 
 interface MapViewProps {
   pickup?: Location | null
@@ -28,18 +32,57 @@ interface MapViewProps {
   userLocation?: Location | null
   onMapClick?: (location: Location) => void
   className?: string
+  rideStatus?: 'pending' | 'accepted' | 'arriving' | 'in_progress' | 'completed' | 'cancelled'
 }
 
+// Helper function to extract house number from address
+const extractHouseNumber = (address: string): string => {
+  if (!address) return ''
+  
+  console.log('Extracting house number from:', address)
+  
+  // Look for house numbers at the beginning of the address
+  const match = address.match(/^(\d+)[\s-]?/)
+  if (match) {
+    console.log('Found number at start:', match[1])
+    return match[1]
+  }
+  
+  // Look for house numbers with common Georgian address patterns
+  const geoMatch = address.match(/(\d+)\s*(ჩიხი|ქ|ქ\.|ქუჩა|მდე|ბინა|ბ-ნ)/i)
+  if (geoMatch) {
+    console.log('Found number with Georgian pattern:', geoMatch[1])
+    return geoMatch[1]
+  }
+  
+  // Look for patterns like "ქუჩა სახლი 25" or "სახლი 25"
+  const sakhlMatch = address.match(/სახლი\s*(\d+)/i)
+  if (sakhlMatch) {
+    console.log('Found number with სახლი:', sakhlMatch[1])
+    return sakhlMatch[1]
+  }
+  
+  // Return first number found in address
+  const numberMatch = address.match(/(\d+)/)
+  if (numberMatch) {
+    console.log('Found first number:', numberMatch[1])
+    return numberMatch[1]
+  }
+  
+  console.log('No number found')
+  return ''
+}
 
 export function MapView({ 
   pickup, 
   dropoff, 
   driverLocation,
   userLocation,
-  onMapClick,
-  className = ''
+  className = '',
+  rideStatus
 }: MapViewProps) {
   const [isClient, setIsClient] = useState(false)
+  const [routeCoordinates, setRouteCoordinates] = useState<[number, number][]>([])
   const [icons, setIcons] = useState<{
     pickup?: L.Icon
     dropoff?: L.Icon
@@ -50,10 +93,10 @@ export function MapView({
   // Default center (Tbilisi)
   const defaultCenter: [number, number] = [41.7151, 44.8271]
   
-  const center: [number, number] = pickup 
-    ? [pickup.lat, pickup.lng] 
-    : userLocation 
+  const center: [number, number] = userLocation 
     ? [userLocation.lat, userLocation.lng]
+    : pickup 
+    ? [pickup.lat, pickup.lng] 
     : defaultCenter
 
   useEffect(() => {
@@ -119,14 +162,63 @@ export function MapView({
   if (!isClient) {
     return (
       <div className={`bg-muted flex items-center justify-center ${className}`}>
-        <div className="text-muted-foreground">Loading map...</div>
+        <div className="text-muted-foreground">რუკა იტვირთება...</div>
       </div>
     )
   }
 
-  const routePoints: [number, number][] = []
-  if (pickup) routePoints.push([pickup.lat, pickup.lng])
-  if (dropoff) routePoints.push([dropoff.lat, dropoff.lng])
+  // Calculate route using real routing API
+  useEffect(() => {
+    const calculateRoute = async () => {
+      let start: Location | null = null
+      let end: Location | null = null
+      
+      if (rideStatus === 'accepted' || rideStatus === 'arriving') {
+        // Route from driver to pickup
+        start = driverLocation || null
+        end = pickup || null
+      } else if (rideStatus === 'in_progress') {
+        // Route from pickup to destination
+        start = pickup || null
+        end = dropoff || null
+      } else {
+        // Default: pickup to destination
+        start = pickup || null
+        end = dropoff || null
+      }
+      
+      if (!start || !end) {
+        setRouteCoordinates([])
+        return
+      }
+      
+      try {
+        // Use OpenRouteService API for real routing
+        const response = await fetch(
+          `https://api.openrouteservice.org/v2/directions/driving-car?api_key=5b3ce3597851110001cf6248e3a8c6b8a9e84b1d9b3e4d8e5b4d8e5b&start=${start.lng},${start.lat}&end=${end.lng},${end.lat}`
+        )
+        
+        if (response.ok) {
+          const data = await response.json()
+          const coordinates = data.features[0]?.geometry?.coordinates || []
+          // Convert [lng, lat] to [lat, lng] for Leaflet
+          const routePoints: [number, number][] = coordinates.map((coord: number[]) => [coord[1], coord[0]])
+          setRouteCoordinates(routePoints)
+        } else {
+          // Fallback to straight line if API fails
+          setRouteCoordinates([[start.lat, start.lng], [end.lat, end.lng]])
+        }
+      } catch (error) {
+        console.error('Error calculating route:', error)
+        // Fallback to straight line
+        setRouteCoordinates([[start.lat, start.lng], [end.lat, end.lng]])
+      }
+    }
+    
+    if (isClient) {
+      calculateRoute()
+    }
+  }, [pickup, dropoff, driverLocation, rideStatus, isClient])
 
   return (
     <div className={`${className} relative z-0`}>
@@ -143,16 +235,39 @@ export function MapView({
         .leaflet-tooltip-pane { z-index: 5 !important; }
         .leaflet-popup-pane { z-index: 6 !important; }
         .leaflet-control { z-index: 10 !important; }
+        
+        .leaflet-tooltip {
+          background-color: #22c55e !important;
+          color: white !important;
+          border: none !important;
+          border-radius: 0.375rem !important;
+          font-weight: bold !important;
+          font-size: 0.875rem !important;
+          padding: 0.25rem 0.5rem !important;
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06) !important;
+        }
+        
+        .leaflet-tooltip-top:before {
+          border-top-color: #22c55e !important;
+        }
+        
+        .leaflet-tooltip-red {
+          background-color: #ef4444 !important;
+        }
+        
+        .leaflet-tooltip-red.leaflet-tooltip-top:before {
+          border-top-color: #ef4444 !important;
+        }
       `}</style>
       <MapContainer
         center={center}
-        zoom={14}
+        zoom={17}
         style={{ height: '100%', width: '100%', zIndex: 0 }}
         zoomControl={false}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
         />
         
         {userLocation && icons.user && (
@@ -166,14 +281,31 @@ export function MapView({
           <Marker 
             position={[pickup.lat, pickup.lng]} 
             icon={icons.pickup}
-          />
+          >
+            <Tooltip 
+              permanent={true}
+              direction="top"
+              offset={[0, -20]}
+            >
+              {pickup.address ? extractHouseNumber(pickup.address) : 'აღება'}
+            </Tooltip>
+          </Marker>
         )}
         
         {dropoff && icons.dropoff && (
           <Marker 
             position={[dropoff.lat, dropoff.lng]} 
             icon={icons.dropoff}
-          />
+          >
+            <Tooltip 
+              permanent={true}
+              direction="top"
+              offset={[0, -25]}
+              className="leaflet-tooltip-red"
+            >
+              {dropoff.address ? extractHouseNumber(dropoff.address) : 'ჩასვლა'}
+            </Tooltip>
+          </Marker>
         )}
         
         {driverLocation && icons.driver && (
@@ -183,54 +315,16 @@ export function MapView({
           />
         )}
         
-        {routePoints.length === 2 && (
+        {routeCoordinates.length >= 2 && (
           <Polyline
-            positions={routePoints}
-            color="#facc15"
-            weight={4}
-            opacity={0.8}
-            dashArray="10, 10"
+            positions={routeCoordinates}
+            color={rideStatus === 'accepted' || rideStatus === 'arriving' ? '#3b82f6' : '#facc15'}
+            weight={5}
+            opacity={0.9}
+            dashArray={rideStatus === 'accepted' || rideStatus === 'arriving' ? '15, 5' : '10, 10'}
           />
         )}
-        
-        {onMapClick && <MapEvents onMapClick={onMapClick} />}
       </MapContainer>
     </div>
   )
-}
-
-// Simple MapEvents component
-function MapEvents({ onMapClick }: { onMapClick?: (location: Location) => void }) {
-  useEffect(() => {
-    if (!onMapClick) return
-
-    const handleClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement
-      if (target.closest('.leaflet-container')) {
-        // Get the map instance
-        const mapContainer = target.closest('.leaflet-container')
-        if (mapContainer) {
-          import('leaflet').then((L) => {
-            // Try to get coordinates from click event
-            const rect = mapContainer.getBoundingClientRect()
-            const x = e.clientX - rect.left
-            const y = e.clientY - rect.top
-            
-            // This is a simplified approach - in a real implementation,
-            // you'd need to properly convert screen coordinates to lat/lng
-            // For now, we'll use a rough approximation
-            const lat = 41.7151 + (y - rect.height/2) * 0.001
-            const lng = 44.8271 + (x - rect.width/2) * 0.001
-            
-            onMapClick({ lat, lng, address: `${lat.toFixed(6)}, ${lng.toFixed(6)}` })
-          })
-        }
-      }
-    }
-
-    document.addEventListener('click', handleClick)
-    return () => document.removeEventListener('click', handleClick)
-  }, [onMapClick])
-
-  return null
 }

@@ -43,7 +43,7 @@ export default function SignUpPage() {
             href="/auth/login"
             className="inline-block bg-primary text-primary-foreground px-8 py-3 rounded-xl font-medium mt-4"
           >
-            Go to Login
+            Go to Login Page
           </Link>
         </div>
       </div>
@@ -66,10 +66,10 @@ export default function SignUpPage() {
         {/* Logo */}
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold">
-            <span className="text-primary">Go</span>
-            <span className="text-foreground">Taxi</span>
+            <span className="text-primary">Batumi</span>
+            <span className="text-foreground">Go</span>
           </h1>
-          <p className="text-muted-foreground mt-2">Create new account</p>
+          <p className="text-muted-foreground mt-2">Create a new account</p>
         </div>
 
         {/* Form */}
@@ -87,7 +87,7 @@ export default function SignUpPage() {
               name="fullName"
               required
               className="w-full bg-secondary rounded-xl px-4 py-3.5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary"
-              placeholder="Giorgi Giorgadze"
+              placeholder="John Doe"
             />
           </div>
 
@@ -143,7 +143,7 @@ export default function SignUpPage() {
               {isPending ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
-                'Register'
+                'Sign Up'
               )}
             </button>
           </div>
@@ -153,7 +153,7 @@ export default function SignUpPage() {
         <div className="text-center mt-6">
           <span className="text-muted-foreground">Already have an account? </span>
           <Link href="/auth/login" className="text-primary font-medium">
-            Login
+            Sign In
           </Link>
         </div>
       </div>

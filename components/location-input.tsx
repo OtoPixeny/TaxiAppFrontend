@@ -10,6 +10,8 @@ interface LocationInputProps {
   onChange: (location: Location | null) => void
   icon?: 'pickup' | 'dropoff'
   autoFocus?: boolean
+  onFocus?: () => void
+  onBlur?: () => void
 }
 
 interface SearchResult {
@@ -24,6 +26,8 @@ export function LocationInput({
   onChange,
   icon = 'pickup',
   autoFocus = false,
+  onFocus,
+  onBlur,
 }: LocationInputProps) {
   const [query, setQuery] = useState(value?.address || '')
   const [results, setResults] = useState<SearchResult[]>([])
@@ -69,12 +73,13 @@ export function LocationInput({
   }, [query, searchLocations, value?.address])
 
   const handleSelect = (result: SearchResult) => {
+    const address = result.display_name.split(',').slice(0, 3).join(',')
     onChange({
       lat: parseFloat(result.lat),
       lng: parseFloat(result.lon),
-      address: result.display_name.split(',').slice(0, 3).join(','),
+      address,
     })
-    setQuery(result.display_name.split(',').slice(0, 3).join(','))
+    setQuery(address)
     setShowResults(false)
     setResults([])
   }
@@ -91,7 +96,7 @@ export function LocationInput({
               `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
             )
             const data = await response.json()
-            const address = data.display_name?.split(',').slice(0, 3).join(',') || 'My Location'
+            const address = data.display_name?.split(',').slice(0, 3).join(',') || 'ჩემი ადგილმდებარეობა'
             
             onChange({
               lat: latitude,
@@ -103,9 +108,9 @@ export function LocationInput({
             onChange({
               lat: latitude,
               lng: longitude,
-              address: 'My Location',
+              address: 'ჩემი ადგილმდებარეობა',
             })
-            setQuery('My Location')
+            setQuery('ჩემი ადგილმდებარეობა')
           }
         },
         (error) => {
@@ -123,7 +128,7 @@ export function LocationInput({
 
   return (
     <div className="relative">
-      <div className="flex items-center gap-3 bg-secondary rounded-xl px-4 py-3">
+      <div className="flex items-center gap-3 bg-secondary rounded-xl px-4 py-auto min-h-[48px]">
         <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
           icon === 'pickup' ? 'bg-green-500' : 'bg-red-500'
         }`} />
@@ -135,7 +140,17 @@ export function LocationInput({
             setQuery(e.target.value)
             setShowResults(true)
           }}
-          onFocus={() => setShowResults(true)}
+          onFocus={() => {
+            setShowResults(true)
+            onFocus?.()
+          }}
+          onBlur={() => {
+            // Delay hiding results to allow click events to fire
+            setTimeout(() => {
+              setShowResults(false)
+              onBlur?.()
+            }, 150)
+          }}
           placeholder={placeholder}
           autoFocus={autoFocus}
           className="flex-1 bg-transparent outline-none text-foreground placeholder:text-muted-foreground"
@@ -148,7 +163,7 @@ export function LocationInput({
         ) : icon === 'pickup' ? (
           <button
             onClick={handleUseCurrentLocation}
-            className="text-primary"
+            className="text-muted-foreground"
           >
             <Navigation className="w-5 h-5" />
           </button>
@@ -161,7 +176,7 @@ export function LocationInput({
         <div className="absolute top-full left-0 right-0 mt-2 bg-card rounded-xl shadow-lg border border-border overflow-hidden z-50">
           {isSearching ? (
             <div className="p-4 text-center text-muted-foreground">
-              Searching...
+              იძებნება...
             </div>
           ) : (
             results.map((result, index) => (

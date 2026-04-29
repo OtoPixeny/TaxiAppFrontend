@@ -53,7 +53,7 @@ const SocketHandler = (req: NextApiRequest, res: NextApiResponseWithSocket) => {
     }
 
     // Helper function to find nearby drivers
-    const findNearbyDrivers = (pickupLat: number, pickupLng: number, radiusKm: number = 5): Array<{ driver: Driver; socketId: string }> => {
+    const findNearbyDrivers = (pickupLat: number, pickupLng: number, radiusKm: number = 50): Array<{ driver: Driver; socketId: string }> => {
       const nearbyDrivers: Array<{ driver: Driver; socketId: string }> = []
       
       console.log('Finding nearby drivers for pickup:', pickupLat, pickupLng)

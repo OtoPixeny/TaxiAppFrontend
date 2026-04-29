@@ -30,7 +30,7 @@ export function RideOption({
   return (
     <button
       onClick={() => onSelect(id)}
-      className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all ${
+      className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all min-h-[80px] ${
         selected
           ? 'bg-primary/10 border-2 border-primary'
           : 'bg-secondary border-2 border-transparent'
@@ -43,7 +43,7 @@ export function RideOption({
       <div className="flex-1 text-left">
         <div className="font-semibold text-foreground">{name}</div>
         <div className="text-sm text-muted-foreground">{description}</div>
-        <div className="text-xs text-muted-foreground mt-1">{duration} min</div>
+        <div className="text-xs text-muted-foreground mt-1">{duration} წუთი</div>
       </div>
       
       <div className="text-right">

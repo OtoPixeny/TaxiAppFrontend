@@ -2,7 +2,6 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import { mockProfile } from '@/lib/mock-data'
 
 export async function signIn(formData: FormData) {
   const supabase = await createClient()
@@ -48,7 +47,7 @@ export async function signUp(formData: FormData) {
     return { error: error.message }
   }
 
-  return { success: true, message: 'Please check your email to confirm' }
+  return { success: true, message: 'გთხოვთ შეამოწმოთ ელ-ფოსტა დასადასტურებლად' }
 }
 
 export async function signOut() {
@@ -64,26 +63,16 @@ export async function getUser() {
 }
 
 export async function getProfile() {
-  try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    
-    if (!user) return mockProfile
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  
+  if (!user) return null
 
-    const { data: profile, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single()
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', user.id)
+    .single()
 
-    if (error) {
-      console.error('Error fetching profile:', error)
-      return mockProfile
-    }
-
-    return profile || mockProfile
-  } catch (error) {
-    console.error('Unexpected error in getProfile:', error)
-    return mockProfile
-  }
+  return profile
 }

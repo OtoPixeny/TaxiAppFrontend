@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { MapView } from './map-view'
 import { BottomSheet } from './bottom-sheet'
 import { ActiveRide } from './active-ride'
+import { useSocketContext } from '@/contexts/socket-context'
 import type { Ride, Location } from '@/lib/types'
 
 interface RideTrackerProps {
@@ -13,7 +14,30 @@ interface RideTrackerProps {
 
 export function RideTracker({ ride }: RideTrackerProps) {
   const router = useRouter()
-  const [driverLocation, setDriverLocation] = useState<Location | null>(null)
+  const [currentRide, setCurrentRide] = useState<Ride>(ride)
+  
+  // Listen for socket updates
+  const { rideStatus, socket, driverLocation, acceptedRide } = useSocketContext()
+
+  // Connect rider to socket when component mounts
+  useEffect(() => {
+    if (socket?.connected && currentRide.rider_id) {
+      console.log('🏃 RideTracker connecting rider to socket:', currentRide.rider_id)
+      socket.emit('rider-connect', currentRide.rider_id)
+    }
+  }, [socket?.connected, currentRide.rider_id])
+
+  // Update ride status when socket receives update
+  useEffect(() => {
+    if (rideStatus === 'accepted' && currentRide.status === 'pending') {
+      console.log('Ride accepted via socket in RideTracker, updating status')
+      if (acceptedRide) {
+        setCurrentRide(acceptedRide)
+      } else {
+        setCurrentRide(prev => ({ ...prev, status: 'accepted' }))
+      }
+    }
+  }, [rideStatus, currentRide.status, acceptedRide])
 
   const pickup: Location = {
     lat: ride.pickup_lat,
@@ -27,27 +51,8 @@ export function RideTracker({ ride }: RideTrackerProps) {
     address: ride.dropoff_address,
   }
 
-  // Simulate driver movement for demo
-  useEffect(() => {
-    if (ride.driver && (ride.status === 'accepted' || ride.status === 'arriving')) {
-      // Set initial driver location near pickup
-      const initialLat = pickup.lat + (Math.random() - 0.5) * 0.02
-      const initialLng = pickup.lng + (Math.random() - 0.5) * 0.02
-      setDriverLocation({ lat: initialLat, lng: initialLng })
-
-      // Simulate movement towards pickup
-      const interval = setInterval(() => {
-        setDriverLocation((prev) => {
-          if (!prev) return null
-          const newLat = prev.lat + (pickup.lat - prev.lat) * 0.1
-          const newLng = prev.lng + (pickup.lng - prev.lng) * 0.1
-          return { lat: newLat, lng: newLng }
-        })
-      }, 3000)
-
-      return () => clearInterval(interval)
-    }
-  }, [ride.driver, ride.status, pickup.lat, pickup.lng])
+  // Driver location is now handled by socket context
+  // No simulation needed - real-time updates from driver
 
   // Refresh page periodically to get updated ride status
   useEffect(() => {
@@ -85,7 +90,7 @@ export function RideTracker({ ride }: RideTrackerProps) {
 
       {/* Bottom Sheet */}
       <BottomSheet snapPoints={[0.4, 0.65]} defaultSnap={0}>
-        <ActiveRide ride={ride} onCancel={handleCancel} />
+        <ActiveRide ride={currentRide} onCancel={handleCancel} />
       </BottomSheet>
     </div>
   )

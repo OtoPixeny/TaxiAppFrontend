@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
+import { SocketProvider } from '@/contexts/socket-context'
 import './globals.css'
 
 const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'GoTaxi - Your Ride, Your Way',
+  title: 'BatumiGo - Your Ride, Your Way',
   description: 'Fast, reliable taxi service at your fingertips. Book a ride in seconds.',
   generator: 'v0.app',
   manifest: '/manifest.json',
@@ -46,7 +47,9 @@ export default function RootLayout({
   return (
     <html lang="ka" className="bg-background">
       <body className="font-sans antialiased min-h-screen">
-        {children}
+        <SocketProvider>
+          {children}
+        </SocketProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

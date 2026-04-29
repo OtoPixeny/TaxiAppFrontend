@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useTransition, useEffect } from 'react'
 import { Phone, MessageCircle, X, Star, Loader2 } from 'lucide-react'
 import { cancelRide } from '@/lib/actions/rides'
+import { useSocketContext } from '@/contexts/socket-context'
 import type { Ride } from '@/lib/types'
 
 interface ActiveRideProps {
@@ -12,15 +13,15 @@ interface ActiveRideProps {
 
 const statusMessages: Record<string, { title: string; description: string }> = {
   pending: {
-    title: 'Finding driver',
+    title: 'Finding Driver',
     description: 'Please wait, we will find you a driver soon',
   },
   accepted: {
-    title: 'Driver is on the way',
-    description: 'Driver is coming to you soon',
+    title: 'Driver on the way',
+    description: 'Driver will arrive to you soon',
   },
   arriving: {
-    title: 'Driver is on location',
+    title: 'Driver has arrived',
     description: 'Driver is waiting for you',
   },
   in_progress: {
@@ -32,13 +33,37 @@ const statusMessages: Record<string, { title: string; description: string }> = {
 export function ActiveRide({ ride, onCancel }: ActiveRideProps) {
   const [showCancel, setShowCancel] = useState(false)
   const [isPending, startTransition] = useTransition()
+  const [currentRide, setCurrentRide] = useState<Ride>(ride)
+  
+  // Listen for socket updates
+  const { rideStatus, socket, driverLocation, acceptedRide } = useSocketContext()
 
-  const status = statusMessages[ride.status] || statusMessages.pending
-  const driver = ride.driver
+  // Connect rider to socket when component mounts
+  useEffect(() => {
+    if (socket?.connected && currentRide.rider_id) {
+      console.log('🏃 ActiveRide connecting rider to socket:', currentRide.rider_id)
+      socket.emit('rider-connect', currentRide.rider_id)
+    }
+  }, [socket?.connected, currentRide.rider_id])
+
+  // Update ride status when socket receives update
+  useEffect(() => {
+    if (rideStatus === 'accepted' && currentRide.status === 'pending') {
+      console.log('Ride accepted via socket, updating status')
+      if (acceptedRide) {
+        setCurrentRide(acceptedRide)
+      } else {
+        setCurrentRide(prev => ({ ...prev, status: 'accepted' }))
+      }
+    }
+  }, [rideStatus, currentRide.status, acceptedRide])
+
+  const status = statusMessages[currentRide.status] || statusMessages.pending
+  const driver = currentRide.driver
 
   const handleCancel = () => {
     startTransition(async () => {
-      await cancelRide(ride.id)
+      await cancelRide(currentRide.id)
       onCancel?.()
     })
   }
@@ -55,7 +80,7 @@ export function ActiveRide({ ride, onCancel }: ActiveRideProps) {
       <div className="flex items-center justify-center gap-2">
         {['pending', 'accepted', 'arriving', 'in_progress'].map((s, i) => {
           const statusOrder = ['pending', 'accepted', 'arriving', 'in_progress']
-          const currentIndex = statusOrder.indexOf(ride.status)
+          const currentIndex = statusOrder.indexOf(currentRide.status)
           const isActive = i <= currentIndex
           
           return (
@@ -92,11 +117,19 @@ export function ActiveRide({ ride, onCancel }: ActiveRideProps) {
 
           {/* Actions */}
           <div className="flex gap-3 mt-4">
-            <button className="flex-1 flex items-center justify-center gap-2 bg-card py-3 rounded-xl text-foreground">
+            <button 
+              onClick={() => {
+                const phoneNumber = driver.profile?.phone
+                if (phoneNumber) {
+                  window.location.href = `tel:${phoneNumber}`
+                }
+              }}
+              className="flex-1 flex items-center justify-center gap-2 bg-card py-3 rounded-xl text-foreground hover:bg-card/80 transition-colors"
+            >
               <Phone className="w-5 h-5" />
               Call
             </button>
-            <button className="flex-1 flex items-center justify-center gap-2 bg-card py-3 rounded-xl text-foreground">
+            <button className="flex-1 flex items-center justify-center gap-2 bg-card py-3 rounded-xl text-foreground hover:bg-card/80 transition-colors">
               <MessageCircle className="w-5 h-5" />
               Message
             </button>
@@ -110,28 +143,28 @@ export function ActiveRide({ ride, onCancel }: ActiveRideProps) {
           <div className="w-3 h-3 rounded-full bg-green-500 mt-1.5" />
           <div className="flex-1">
             <div className="text-xs text-muted-foreground">From</div>
-            <div className="font-medium text-foreground">{ride.pickup_address}</div>
+            <div className="font-medium text-foreground">{currentRide.pickup_address}</div>
           </div>
         </div>
         <div className="flex items-start gap-3">
           <div className="w-3 h-3 rounded-full bg-red-500 mt-1.5" />
           <div className="flex-1">
             <div className="text-xs text-muted-foreground">To</div>
-            <div className="font-medium text-foreground">{ride.dropoff_address}</div>
+            <div className="font-medium text-foreground">{currentRide.dropoff_address}</div>
           </div>
         </div>
       </div>
 
       {/* Price */}
       <div className="flex justify-between items-center bg-secondary rounded-2xl p-4">
-        <span className="text-muted-foreground">Estimated price</span>
+        <span className="text-muted-foreground">Estimated Price</span>
         <span className="text-xl font-bold text-foreground">
-          {ride.estimated_price?.toFixed(2)} ₾
+          {currentRide.estimated_price?.toFixed(2)} ₾
         </span>
       </div>
 
       {/* Cancel Button */}
-      {(ride.status === 'pending' || ride.status === 'accepted') && (
+      {(currentRide.status === 'pending' || currentRide.status === 'accepted') && (
         <>
           {showCancel ? (
             <div className="space-y-3">
@@ -166,7 +199,7 @@ export function ActiveRide({ ride, onCancel }: ActiveRideProps) {
               onClick={() => setShowCancel(true)}
               className="w-full text-destructive py-3 font-medium"
             >
-              Cancel order
+              Cancel Ride
             </button>
           )}
         </>

@@ -39,7 +39,7 @@ export default function DriverRegisterPage() {
           <CheckCircle className="w-16 h-16 text-green-500 mx-auto" />
           <h1 className="text-2xl font-bold text-foreground">Registration Successful!</h1>
           <p className="text-muted-foreground">
-            You can now start accepting orders
+            You can now start accepting rides
           </p>
         </div>
       </div>
@@ -64,9 +64,9 @@ export default function DriverRegisterPage() {
         <div className="bg-primary/10 rounded-2xl p-4 mb-6 flex items-start gap-4">
           <Car className="w-8 h-8 text-primary flex-shrink-0" />
           <div>
-            <h3 className="font-semibold text-foreground">Become a GoTaxi Driver</h3>
+            <h3 className="font-semibold text-foreground">Become a BatumiGo Driver</h3>
             <p className="text-sm text-muted-foreground mt-1">
-              Fill out the form below and start earning
+              Fill out the form below and start earning income
             </p>
           </div>
         </div>
@@ -85,7 +85,7 @@ export default function DriverRegisterPage() {
               name="car_model"
               required
               className="w-full bg-secondary rounded-xl px-4 py-3.5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary"
-              placeholder="e.g: Toyota Prius"
+              placeholder="e.g. Toyota Prius"
             />
           </div>
 
@@ -96,7 +96,7 @@ export default function DriverRegisterPage() {
               name="car_color"
               required
               className="w-full bg-secondary rounded-xl px-4 py-3.5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary"
-              placeholder="e.g: White"
+              placeholder="e.g. White"
             />
           </div>
 
@@ -107,12 +107,12 @@ export default function DriverRegisterPage() {
               name="car_plate"
               required
               className="w-full bg-secondary rounded-xl px-4 py-3.5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary"
-              placeholder="e.g: AA-123-BB"
+              placeholder="e.g. AA-123-BB"
             />
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Driver License Number</label>
+            <label className="text-sm font-medium text-foreground">Driver's License Number</label>
             <input
               type="text"
               name="license_number"

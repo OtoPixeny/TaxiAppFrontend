@@ -89,7 +89,7 @@ export function BottomSheet({
       </div>
 
       {/* Content */}
-      <div className="overflow-y-auto h-[calc(100%-24px)] px-5 pb-safe no-scrollbar">
+      <div className="overflow-y-auto h-[calc(100%-24px)] px-5 pb-[140px] no-scrollbar">
         {children}
       </div>
     </div>

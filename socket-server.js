@@ -12,6 +12,38 @@ const io = new Server(server, {
   }
 })
 
+// HTTP endpoint for status updates
+server.on('request', (req, res) => {
+  if (req.url === '/notify-status-update' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => {
+      body += chunk.toString()
+    })
+    req.on('end', () => {
+      try {
+        const { rideId, status, riderId } = JSON.parse(body)
+        console.log('🔄 Status update notification:', { rideId, status, riderId })
+        
+        const riderSocket = activeRiders.get(riderId)
+        if (riderSocket) {
+          console.log('🔄 Sending status update to rider:', riderSocket)
+          io.to(riderSocket).emit('ride-status-update', { rideId, status })
+        }
+        
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true }))
+      } catch (err) {
+        console.log('❌ Error parsing status update:', err)
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Invalid request' }))
+      }
+    })
+  } else {
+    res.writeHead(404)
+    res.end()
+  }
+})
+
 // Store active drivers and their locations
 const activeDrivers = new Map()
 // Store active riders
@@ -33,7 +65,7 @@ const calculateDistance = (lat1, lng1, lat2, lng2) => {
 }
 
 // Helper function to find nearby drivers
-const findNearbyDrivers = (pickupLat, pickupLng, radiusKm = 5) => {
+const findNearbyDrivers = (pickupLat, pickupLng, radiusKm = 500) => {
   const nearbyDrivers = []
   
   console.log('Finding nearby drivers for pickup:', pickupLat, pickupLng)
@@ -71,6 +103,9 @@ io.on('connection', (socket) => {
     activeDrivers.set(driver.id, { driver, socketId: socket.id })
     socket.driverId = driver.id
     console.log('Total active drivers:', activeDrivers.size)
+    
+    // Broadcast active drivers count to all clients
+    io.emit('active-drivers-count', activeDrivers.size)
   })
 
   // Driver updates location
@@ -83,11 +118,35 @@ io.on('connection', (socket) => {
     }
   })
 
+  // Driver sends location updates to rider
+  socket.on('driver-location-update', (data) => {
+    console.log('📍 Driver location update:', data)
+    const riderSocket = activeRiders.get(data.riderId)
+    if (riderSocket) {
+      console.log('📍 Sending driver location to rider:', riderSocket)
+      io.to(riderSocket).emit('driver-location', {
+        rideId: data.rideId,
+        location: data.location
+      })
+    }
+  })
+
   // Rider connects
   socket.on('rider-connect', (riderId) => {
-    console.log('Rider connected:', riderId)
+    console.log('🏃 Rider connected:', riderId, 'Socket ID:', socket.id)
+    console.log('🏃 Previous active riders:', Array.from(activeRiders.keys()))
+    
+    // Remove old socket if exists
+    if (activeRiders.has(riderId)) {
+      console.log('🔄 Updating existing rider socket')
+    }
+    
     activeRiders.set(riderId, socket.id)
     socket.riderId = riderId
+    console.log('🏃 Updated active riders:', Array.from(activeRiders.keys()))
+    
+    // Send current active drivers count to the new rider
+    socket.emit('active-drivers-count', activeDrivers.size)
   })
 
   // User requests a ride
@@ -106,7 +165,7 @@ io.on('connection', (socket) => {
     
     if (nearbyDrivers.length === 0) {
       console.log('No nearby drivers available')
-      // No drivers available
+      // No drivers available - send no-drivers message
       const riderSocket = activeRiders.get(ride.rider_id)
       if (riderSocket) {
         io.to(riderSocket).emit('no-drivers-available', { rideId: ride.id })
@@ -149,18 +208,30 @@ io.on('connection', (socket) => {
     ride.accepted_at = new Date().toISOString()
 
     // Get driver info
+    console.log('🚗 Getting driver data for driverId:', data.driverId)
+    console.log('🚗 Active drivers:', Array.from(activeDrivers.keys()))
     const driverData = activeDrivers.get(data.driverId)
+    console.log('🚗 Driver data found:', driverData ? 'YES' : 'NO')
     if (driverData) {
+      console.log('🚗 Driver info:', driverData.driver)
       ride.driver = driverData.driver
+    } else {
+      console.log('❌ No driver data found for driver:', data.driverId)
     }
 
     // Remove from pending rides
     pendingRides.delete(data.rideId)
 
     // Notify rider
+    console.log('🏃 Looking for rider socket for rider_id:', ride.rider_id)
+    console.log('🏃 Active riders:', Array.from(activeRiders.keys()))
     const riderSocket = activeRiders.get(ride.rider_id)
     if (riderSocket) {
+      console.log('🏃 Sending ride-accepted to rider socket:', riderSocket)
       io.to(riderSocket).emit('ride-accepted', ride)
+      console.log('✅ ride-accepted sent to rider')
+    } else {
+      console.log('❌ Rider socket not found for rider_id:', ride.rider_id)
     }
 
     // Notify all other drivers that this ride is no longer available
@@ -201,20 +272,89 @@ io.on('connection', (socket) => {
   socket.on('driver-offline', (driverId) => {
     console.log('Driver went offline:', driverId)
     activeDrivers.delete(driverId)
+    
+    // Broadcast active drivers count to all clients
+    io.emit('active-drivers-count', activeDrivers.size)
   })
 
   // Handle disconnection
   socket.on('disconnect', () => {
+    console.log('❌ Disconnected from socket server')
     console.log('Client disconnected:', socket.id)
     
     if (socket.driverId) {
       activeDrivers.delete(socket.driverId)
+      // Broadcast active drivers count to all clients
+      io.emit('active-drivers-count', activeDrivers.size)
     }
     
     if (socket.riderId) {
       activeRiders.delete(socket.riderId)
     }
   })
+})
+
+// Handle POST requests for ride requests
+server.on('request', (req, res) => {
+  if (req.method === 'POST' && req.url === '/request-ride') {
+    let body = ''
+    req.on('data', chunk => {
+      body += chunk.toString()
+    })
+    
+    req.on('end', () => {
+      try {
+        const ride = JSON.parse(body)
+        console.log('Received ride request via HTTP:', ride)
+        
+        // Store the ride request
+        pendingRides.set(ride.id, ride)
+        
+        // Find nearby drivers
+        const nearbyDrivers = findNearbyDrivers(ride.pickup_lat, ride.pickup_lng)
+        console.log('Nearby drivers found:', nearbyDrivers.length)
+        
+        if (nearbyDrivers.length === 0) {
+          console.log('No nearby drivers available')
+          if (!res.headersSent) {
+            res.writeHead(404, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: 'No drivers available' }))
+          }
+          return
+        }
+
+        console.log('Sending ride request to drivers:', nearbyDrivers.map(d => d.driver.id))
+        // Send ride request to nearby drivers
+        nearbyDrivers.forEach(({ socketId, driver }) => {
+          console.log('Sending to driver socket:', socketId, 'Driver ID:', driver.id)
+          io.to(socketId).emit('ride-request', ride)
+        })
+
+        if (!res.headersSent) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: true, driversNotified: nearbyDrivers.length }))
+        }
+        
+        // Set timeout for ride request (30 seconds)
+        setTimeout(() => {
+          if (pendingRides.has(ride.id)) {
+            const riderSocket = activeRiders.get(ride.rider_id)
+            if (riderSocket) {
+              io.to(riderSocket).emit('ride-timeout', { rideId: ride.id })
+            }
+            pendingRides.delete(ride.id)
+          }
+        }, 30000)
+      } catch (error) {
+        console.error('Error processing ride request:', error)
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Invalid request' }))
+      }
+    })
+  } else {
+    res.writeHead(404)
+    res.end()
+  }
 })
 
 const PORT = 3002
