@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import type { Location } from '@/lib/types'
 
@@ -89,11 +89,14 @@ export function MapView({
     driver?: L.Icon
     user?: L.Icon
   }>({})
+  const mapRef = useRef<any>(null)
 
   // Default center (Tbilisi)
   const defaultCenter: [number, number] = [41.7151, 44.8271]
   
-  const center: [number, number] = userLocation 
+  const center: [number, number] = driverLocation 
+    ? [driverLocation.lat, driverLocation.lng]
+    : userLocation 
     ? [userLocation.lat, userLocation.lng]
     : pickup 
     ? [pickup.lat, pickup.lng] 
@@ -134,16 +137,10 @@ export function MapView({
           iconAnchor: [16, 40],
         }),
         driver: new L.Icon({
-          iconUrl: 'data:image/svg+xml,' + encodeURIComponent(`
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#facc15" width="40" height="40">
-              <rect x="2" y="6" width="20" height="12" rx="3" fill="#facc15" stroke="#000" stroke-width="1"/>
-              <circle cx="6" cy="18" r="2" fill="#333"/>
-              <circle cx="18" cy="18" r="2" fill="#333"/>
-              <rect x="14" y="8" width="6" height="4" rx="1" fill="#87CEEB"/>
-            </svg>
-          `),
-          iconSize: [40, 40],
-          iconAnchor: [20, 20],
+          iconUrl: 'https://i.imgur.com/c9vL4ld.png',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          className: 'driver-location-icon'
         }),
         user: new L.Icon({
           iconUrl: 'data:image/svg+xml,' + encodeURIComponent(`
@@ -159,59 +156,69 @@ export function MapView({
     })
   }, [])
 
-  if (!isClient) {
-    return (
-      <div className={`bg-muted flex items-center justify-center ${className}`}>
-        <div className="text-muted-foreground">რუკა იტვირთება...</div>
-      </div>
-    )
-  }
-
   // Calculate route using real routing API
   useEffect(() => {
     const calculateRoute = async () => {
       let start: Location | null = null
       let end: Location | null = null
       
+      console.log('🗺️ MapView Route Calculation:', { rideStatus, driverLocation, pickup, dropoff })
+      
       if (rideStatus === 'accepted' || rideStatus === 'arriving') {
         // Route from driver to pickup
         start = driverLocation || null
         end = pickup || null
+        console.log('📍 Route: Driver → Pickup', { start, end })
       } else if (rideStatus === 'in_progress') {
         // Route from pickup to destination
         start = pickup || null
         end = dropoff || null
+        console.log('📍 Route: Pickup → Dropoff', { start, end })
       } else {
         // Default: pickup to destination
         start = pickup || null
         end = dropoff || null
+        console.log('📍 Route: Default (Pickup → Dropoff)', { start, end })
       }
       
       if (!start || !end) {
+        console.log('❌ Missing start or end coordinates, clearing route')
         setRouteCoordinates([])
         return
       }
       
       try {
-        // Use OpenRouteService API for real routing
-        const response = await fetch(
-          `https://api.openrouteservice.org/v2/directions/driving-car?api_key=5b3ce3597851110001cf6248e3a8c6b8a9e84b1d9b3e4d8e5b4d8e5b&start=${start.lng},${start.lat}&end=${end.lng},${end.lat}`
-        )
+        // Use local API route to avoid CORS issues
+        const apiUrl = `/api/route?start=${start.lng},${start.lat}&end=${end.lng},${end.lat}`
+        console.log('🌐 Fetching route from:', apiUrl)
+        
+        const response = await fetch(apiUrl)
         
         if (response.ok) {
           const data = await response.json()
+          console.log('✅ Route API response:', data)
+          
           const coordinates = data.features[0]?.geometry?.coordinates || []
+          console.log('📍 Raw coordinates from API:', coordinates)
+          
           // Convert [lng, lat] to [lat, lng] for Leaflet
           const routePoints: [number, number][] = coordinates.map((coord: number[]) => [coord[1], coord[0]])
+          console.log('🗺️ Converted route points for Leaflet:', routePoints)
+          
           setRouteCoordinates(routePoints)
         } else {
           // Fallback to straight line if API fails
-          setRouteCoordinates([[start.lat, start.lng], [end.lat, end.lng]])
+          console.warn('⚠️ Route API failed, using straight line fallback. Status:', response.status)
+          const fallbackRoute: [number, number][] = [[start.lat, start.lng], [end.lat, end.lng]]
+          console.log('📍 Fallback route:', fallbackRoute)
+          setRouteCoordinates(fallbackRoute)
         }
       } catch (error) {
-        console.error('Error calculating route:', error)
+        console.error('❌ Error calculating route:', error)
         // Fallback to straight line
-        setRouteCoordinates([[start.lat, start.lng], [end.lat, end.lng]])
+        const fallbackRoute: [number, number][] = [[start.lat, start.lng], [end.lat, end.lng]]
+        console.log('📍 Error fallback route:', fallbackRoute)
+        setRouteCoordinates(fallbackRoute)
       }
     }
     
@@ -219,6 +226,64 @@ export function MapView({
       calculateRoute()
     }
   }, [pickup, dropoff, driverLocation, rideStatus, isClient])
+
+  // Recalculate route when driver moves significantly (for accepted/arriving status)
+  useEffect(() => {
+    if ((rideStatus === 'accepted' || rideStatus === 'arriving') && driverLocation && pickup && isClient) {
+      console.log('🚗 Driver moved, recalculating route to pickup')
+      const timer = setTimeout(() => {
+        // Trigger route recalculation
+        const calculateRoute = async () => {
+          try {
+            const apiUrl = `/api/route?start=${driverLocation.lng},${driverLocation.lat}&end=${pickup.lng},${pickup.lat}`
+            console.log('🔄 Recalculating route from driver movement:', apiUrl)
+            
+            const response = await fetch(apiUrl)
+            
+            if (response.ok) {
+              const data = await response.json()
+              const coordinates = data.features[0]?.geometry?.coordinates || []
+              const routePoints: [number, number][] = coordinates.map((coord: number[]) => [coord[1], coord[0]])
+              setRouteCoordinates(routePoints)
+              console.log('✅ Route updated based on driver movement')
+            }
+          } catch (error) {
+            console.error('❌ Error recalculating route:', error)
+          }
+        }
+        
+        calculateRoute()
+      }, 500) // Small delay to avoid excessive API calls
+      
+      return () => clearTimeout(timer)
+    }
+  }, [driverLocation, pickup, rideStatus, isClient])
+
+  // Update map center when driver location changes (for smooth auto-centering)
+  useEffect(() => {
+    if (isClient && mapRef.current && driverLocation) {
+      // Only recenter if driver moved significantly (to avoid jittery updates)
+      const currentCenter = mapRef.current.getCenter()
+      const distance = Math.sqrt(
+        Math.pow(currentCenter.lat - driverLocation.lat, 2) + 
+        Math.pow(currentCenter.lng - driverLocation.lng, 2)
+      )
+      
+      // Only recenter if moved more than ~10 meters
+      if (distance > 0.0001) {
+        console.log('🗺️ Smooth recentering map on driver location:', driverLocation)
+        mapRef.current.panTo([driverLocation.lat, driverLocation.lng])
+      }
+    }
+  }, [driverLocation, isClient])
+
+  if (!isClient) {
+    return (
+      <div className={`bg-muted flex items-center justify-center ${className}`}>
+        <div className="text-muted-foreground">რუკა იტვირთება...</div>
+      </div>
+    )
+  }
 
   return (
     <div className={`${className} relative z-0`}>
@@ -264,6 +329,7 @@ export function MapView({
         zoom={17}
         style={{ height: '100%', width: '100%', zIndex: 0 }}
         zoomControl={false}
+        ref={mapRef}
       >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
@@ -318,13 +384,31 @@ export function MapView({
         {routeCoordinates.length >= 2 && (
           <Polyline
             positions={routeCoordinates}
-            color={rideStatus === 'accepted' || rideStatus === 'arriving' ? '#3b82f6' : '#facc15'}
-            weight={5}
-            opacity={0.9}
-            dashArray={rideStatus === 'accepted' || rideStatus === 'arriving' ? '15, 5' : '10, 10'}
+            color={rideStatus === 'accepted' || rideStatus === 'arriving' ? '#2563eb' : '#eab308'}
+            weight={6}
+            opacity={0.8}
+            dashArray={rideStatus === 'accepted' || rideStatus === 'arriving' ? '20, 10' : '15, 5'}
+            className={rideStatus === 'in_progress' ? 'animate-pulse' : ''}
           />
         )}
       </MapContainer>
+      
+      {/* Recenter Button */}
+      {userLocation && (
+        <button
+          onClick={() => {
+            if (mapRef.current) {
+              mapRef.current.setView([userLocation.lat, userLocation.lng], 17)
+            }
+          }}
+          className="absolute bottom-4 right-4 z-[1000] w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-110"
+          title="ჩემს ლოკაციაზე დაბრუნება"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" width="24" height="24" className="transform scale-x-[-1]">
+            <path d="M12 2l-5 9h3v7l5-9h-3V2z" stroke="white" strokeWidth="1"/>
+          </svg>
+        </button>
+      )}
     </div>
   )
 }

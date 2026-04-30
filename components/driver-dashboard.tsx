@@ -19,6 +19,7 @@ import {
   CheckCircle
 } from 'lucide-react'
 import { MapView } from './map-view'
+import { DriverLocationDisplay } from './driver-location-display'
 import { 
   updateDriverAvailability, 
   updateDriverLocation,
@@ -37,7 +38,7 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
   const router = useRouter()
   const [isOnline, setIsOnline] = useState(driver.is_available)
   const [currentLocation, setCurrentLocation] = useState<Location | null>(
-    { lat: 41.6150, lng: 41.6360 }
+    { lat: 41.7151, lng: 44.8271 } // Tbilisi center coordinates
   )
   const [isPending, startTransition] = useTransition()
   const [socketPendingRides, setSocketPendingRides] = useState<Ride[]>([])
@@ -89,17 +90,23 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
           (position) => {
             const { latitude, longitude } = position.coords
             const newLocation = { lat: latitude, lng: longitude }
-            setCurrentLocation(newLocation)
-            updateDriverLocation(latitude, longitude)
             
-            // Send location to rider via socket if there's an active ride
-            if (localActiveRide && localActiveRide.rider_id && socket?.connected) {
-              console.log('📍 Sending driver location to rider:', newLocation)
-              socket.emit('driver-location-update', {
-                rideId: localActiveRide.id,
-                riderId: localActiveRide.rider_id,
-                location: newLocation
-              })
+            // Only update if location actually changed significantly (to avoid unnecessary re-renders)
+            if (!currentLocation || 
+                Math.abs(currentLocation.lat - latitude) > 0.00001 || 
+                Math.abs(currentLocation.lng - longitude) > 0.00001) {
+              
+              setCurrentLocation(newLocation)
+              updateDriverLocation(latitude, longitude)
+              
+              // Send location to rider via socket if there's an active ride
+              if (localActiveRide && localActiveRide.rider_id && socket?.connected) {
+                socket.emit('driver-location-update', {
+                  rideId: localActiveRide.id,
+                  riderId: localActiveRide.rider_id,
+                  location: newLocation
+                })
+              }
             }
           },
           (error) => {
@@ -115,17 +122,17 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
     }
 
     updateLocation()
-    const interval = setInterval(updateLocation, 2000) // Every 2 seconds for better real-time tracking
+    const interval = setInterval(updateLocation, 500) // Every 0.5 seconds for real-time tracking
 
     return () => clearInterval(interval)
-  }, [isOnline])
+  }, [isOnline, currentLocation, localActiveRide, socket])
 
   // Sync local active ride with prop
   useEffect(() => {
     setLocalActiveRide(activeRide)
   }, [activeRide])
 
-  // Auto-connect when socket connects or component mounts
+  // Auto-connect and center on driver location when socket connects or component mounts
   useEffect(() => {
     console.log('Auto-connect useEffect triggered:', { isConnected, isOnline, driverId: driver.id, currentDriverId })
     
@@ -136,8 +143,8 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
         ...driver,
         id: currentDriverId,
         is_available: true,
-        current_lat: 41.6150,
-        current_lng: 41.6360
+        current_lat: 41.7151,
+        current_lng: 44.8271
       }
       console.log('Auto-calling goOnline with driver:', updatedDriver)
       
@@ -159,6 +166,14 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
     }
   }, [isConnected, isOnline, driver, goOnline, currentDriverId])
 
+  // Auto-center on driver location when component mounts
+  useEffect(() => {
+    if (currentLocation) {
+      console.log('Auto-centering on driver location:', currentLocation)
+      // This will be handled by the MapView component's center prop
+    }
+  }, [])
+
   const handleToggleOnline = () => {
     console.log('handleToggleOnline called, current isOnline:', isOnline)
     
@@ -171,8 +186,8 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
         ...driver,
         id: currentDriverId,
         is_available: true,
-        current_lat: 41.6150,
-        current_lng: 41.6360
+        current_lat: 41.7151,
+        current_lng: 44.8271
       }
       
       console.log('Calling goOnline with available driver:', updatedDriver)
@@ -269,6 +284,15 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
     address: localActiveRide.dropoff_address,
   } : null
 
+  // Debug logging for route tracking
+  console.log('🚗 Driver Dashboard Route Debug:', {
+    rideStatus: localActiveRide?.status,
+    driverLocation: currentLocation,
+    pickup,
+    dropoff,
+    rideId: localActiveRide?.id
+  })
+
   return (
     <div className="h-screen flex flex-col">
       {/* Header */}
@@ -312,6 +336,11 @@ export function DriverDashboard({ driver, activeRide, pendingRides }: DriverDash
           </button>
         </div>
       </header>
+
+      {/* Location Display */}
+      <div className="px-4 py-2">
+        <DriverLocationDisplay driverLocation={currentLocation} />
+      </div>
 
       {/* Map */}
       <div className="flex-1 relative">
