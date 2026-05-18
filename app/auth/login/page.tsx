@@ -1,115 +1,178 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react'
-import { signIn } from '@/lib/actions/auth'
+import Link from 'next/link'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Phone, Mail, User, Lock, AlertCircle } from 'lucide-react'
 
 export default function LoginPage() {
   const router = useRouter()
-  const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [isPending, setIsPending] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  // Controlled input states
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    setIsPending(true)
-    setError(null)
+    setErrorMsg('')
+    setIsLoading(true)
 
-    const formData = new FormData(e.currentTarget)
-    const result = await signIn(formData)
+    const trimmedPassword = password.trim()
 
-    if (result?.error) {
-      setError(result.error)
-      setIsPending(false)
+    // Since this is a mock environment without a real database connection,
+    // we will accept any reasonable password so you can test the UI with your own credentials.
+    if (trimmedPassword.length < 4) {
+      setErrorMsg('პაროლი უნდა შეიცავდეს მინიმუმ 4 სიმბოლოს.')
+      setIsLoading(false)
+      return
     }
+
+    // Check if user previously registered in this mock session
+    let fullName = 'მომხმარებელი'
+    try {
+      const registeredStr = localStorage.getItem('registeredUser')
+      if (registeredStr) {
+        const registeredUser = JSON.parse(registeredStr)
+        // If they login with the same phone or email they registered with
+        if ((phone && registeredUser.phone === phone) || 
+            (email && registeredUser.email === email)) {
+          fullName = registeredUser.full_name
+        }
+      }
+    } catch (e) {
+      console.error(e)
+    }
+
+    // Create mock user session in localStorage
+    const mockUser = {
+      id: 'mock-user-' + Date.now(),
+      email: email || 'user@example.com',
+      phone: phone || '555123456',
+      full_name: fullName
+    }
+
+    localStorage.setItem('mockUser', JSON.stringify(mockUser))
+
+    // Navigate to home page and force reload to clear Next.js client router cache
+    window.location.href = '/'
+    setIsLoading(false)
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      {/* Header */}
-      <header className="px-4 py-4 safe-top">
-        <button
-          onClick={() => router.back()}
-          className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center"
-        >
-          <ArrowLeft className="w-5 h-5 text-foreground" />
-        </button>
-      </header>
-
-      <div className="flex-1 px-6 pb-8 flex flex-col">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold">
-            <span className="text-primary">Batumi</span>
-            <span className="text-foreground">Go</span>
-          </h1>
-          <p className="text-muted-foreground mt-2">Sign in to your account</p>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 flex-1">
-          {error && (
-            <div className="bg-destructive/10 text-destructive px-4 py-3 rounded-xl text-sm">
-              {error}
+    <div className="min-h-screen bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl font-bold text-gray-900">Login</CardTitle>
+          <CardDescription>
+            Sign in to your BatumiGo account
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {errorMsg && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg flex items-center gap-2 text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
             </div>
           )}
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Email</label>
-            <input
-              type="email"
-              name="email"
-              required
-              className="w-full bg-secondary rounded-xl px-4 py-3.5 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary"
-              placeholder="example@email.com"
-            />
+          <Tabs defaultValue="phone" className="w-full">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="phone">Phone</TabsTrigger>
+              <TabsTrigger value="email">Email</TabsTrigger>
+            </TabsList>
+            <TabsContent value="phone">
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="phone">Phone Number</Label>
+                  <div className="relative">
+                    <Phone className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                    <Input
+                      id="phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="5XX XXX XXX"
+                      className="pl-10"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password">პაროლი</Label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                    <Input
+                      id="password-phone"
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="pl-10"
+                      required
+                    />
+                  </div>
+                </div>
+                <Button type="submit" className="w-full" disabled={isLoading}>
+                  {isLoading ? 'Loading...' : 'Login'}
+                </Button>
+              </form>
+            </TabsContent>
+            <TabsContent value="email">
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email</Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                    <Input
+                      id="email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="example@email.com"
+                      className="pl-10"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password">პაროლი</Label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                    <Input
+                      id="password-email"
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="pl-10"
+                      required
+                    />
+                  </div>
+                </div>
+                <Button type="submit" className="w-full" disabled={isLoading}>
+                  {isLoading ? 'Loading...' : 'Login'}
+                </Button>
+              </form>
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+        <CardFooter className="flex flex-col space-y-2">
+          <div className="text-sm text-center text-gray-600">
+            Don't have an account?{' '}
+            <Link href="/auth/register" className="text-orange-600 hover:underline">
+              Register
+            </Link>
           </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Password</label>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                required
-                className="w-full bg-secondary rounded-xl px-4 py-3.5 pr-12 text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-primary"
-                placeholder="••••••••"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground"
-              >
-                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
-            </div>
-          </div>
-
-          <div className="pt-4">
-            <button
-              type="submit"
-              disabled={isPending}
-              className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {isPending ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                'Sign In'
-              )}
-            </button>
-          </div>
-        </form>
-
-        {/* Sign Up Link */}
-        <div className="text-center mt-6">
-          <span className="text-muted-foreground">Don't have an account? </span>
-          <Link href="/auth/signup" className="text-primary font-medium">
-            Sign Up
+          <Link href="/" className="text-sm text-center text-gray-500 hover:underline">
+            Back to Home
           </Link>
-        </div>
-      </div>
+        </CardFooter>
+      </Card>
     </div>
   )
 }

@@ -4,24 +4,9 @@ import { useEffect, useState, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import type { Location } from '@/lib/types'
 
-const MapContainer = dynamic(
-  () => import('react-leaflet').then((mod) => mod.MapContainer),
-  { ssr: false }
-)
-const TileLayer = dynamic(
-  () => import('react-leaflet').then((mod) => mod.TileLayer),
-  { ssr: false }
-)
-const Marker = dynamic(
-  () => import('react-leaflet').then((mod) => mod.Marker),
-  { ssr: false }
-)
-const Polyline = dynamic(
-  () => import('react-leaflet').then((mod) => mod.Polyline),
-  { ssr: false }
-)
-const Tooltip = dynamic(
-  () => import('react-leaflet').then((mod) => mod.Tooltip),
+// Import the SimpleMap component dynamically
+const SimpleMap = dynamic(
+  () => import('./simple-map').then((mod) => mod.SimpleMap),
   { ssr: false }
 )
 
@@ -32,7 +17,8 @@ interface MapViewProps {
   userLocation?: Location | null
   onMapClick?: (location: Location) => void
   className?: string
-  rideStatus?: 'pending' | 'accepted' | 'arriving' | 'in_progress' | 'completed' | 'cancelled'
+  rideStatus?: 'pending' | 'drivers-viewing' | 'accepted' | 'arriving' | 'in_progress' | 'completed' | 'cancelled'
+  isDriverView?: boolean
 }
 
 // Helper function to extract house number from address
@@ -79,7 +65,8 @@ export function MapView({
   driverLocation,
   userLocation,
   className = '',
-  rideStatus
+  rideStatus,
+  isDriverView = false
 }: MapViewProps) {
   const [isClient, setIsClient] = useState(false)
   const [routeCoordinates, setRouteCoordinates] = useState<[number, number][]>([])
@@ -90,6 +77,8 @@ export function MapView({
     user?: L.Icon
   }>({})
   const mapRef = useRef<any>(null)
+
+  console.log('🗺️ MapView: Props received', { driverLocation, rideStatus })
 
   // Default center (Tbilisi)
   const defaultCenter: [number, number] = [41.7151, 44.8271]
@@ -137,10 +126,10 @@ export function MapView({
           iconAnchor: [16, 40],
         }),
         driver: new L.Icon({
-          iconUrl: 'https://i.imgur.com/c9vL4ld.png',
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
-          className: 'driver-location-icon'
+          iconUrl: rideStatus === 'arriving' ? 'https://i.imgur.com/vV3S2qv.png' : 'https://i.imgur.com/c9vL4ld.png',
+          iconSize: rideStatus === 'arriving' ? [45, 45] : [30, 30],
+          iconAnchor: rideStatus === 'arriving' ? [22, 22] : [15, 15],
+          className: rideStatus === 'arriving' ? 'driver-arrived-icon' : 'driver-location-icon'
         }),
         user: new L.Icon({
           iconUrl: 'data:image/svg+xml,' + encodeURIComponent(`
@@ -198,7 +187,7 @@ export function MapView({
           const data = await response.json()
           console.log('✅ Route API response:', data)
           
-          const coordinates = data.features[0]?.geometry?.coordinates || []
+          const coordinates = data.routes?.[0]?.geometry?.coordinates || []
           console.log('📍 Raw coordinates from API:', coordinates)
           
           // Convert [lng, lat] to [lat, lng] for Leaflet
@@ -242,7 +231,7 @@ export function MapView({
             
             if (response.ok) {
               const data = await response.json()
-              const coordinates = data.features[0]?.geometry?.coordinates || []
+              const coordinates = data.routes?.[0]?.geometry?.coordinates || []
               const routePoints: [number, number][] = coordinates.map((coord: number[]) => [coord[1], coord[0]])
               setRouteCoordinates(routePoints)
               console.log('✅ Route updated based on driver movement')
@@ -323,75 +312,107 @@ export function MapView({
         .leaflet-tooltip-red.leaflet-tooltip-top:before {
           border-top-color: #ef4444 !important;
         }
+        
+        .driver-arrived-icon {
+          filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4)) !important;
+          z-index: 1000 !important;
+          animation: pulse-arrived 2s infinite !important;
+        }
+        
+        @keyframes pulse-arrived {
+          0% {
+            transform: scale(1);
+            filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
+          }
+          50% {
+            transform: scale(1.1);
+            filter: drop-shadow(0 6px 12px rgba(34, 197, 94, 0.6));
+          }
+          100% {
+            transform: scale(1);
+            filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
+          }
+        }
+        
+        .driver-location-icon {
+          filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3)) !important;
+          z-index: 999 !important;
+        }
+        
+        .leaflet-tooltip-arrived {
+          background-color: #22c55e !important;
+          color: white !important;
+          border: none !important;
+          border-radius: 0.5rem !important;
+          font-weight: bold !important;
+          font-size: 1rem !important;
+          padding: 0.5rem 0.75rem !important;
+          box-shadow: 0 8px 16px rgba(34, 197, 94, 0.3) !important;
+          animation: tooltip-pulse 2s infinite !important;
+        }
+        
+        .leaflet-tooltip-arrived.leaflet-tooltip-top:before {
+          border-top-color: #22c55e !important;
+        }
+        
+        @keyframes tooltip-pulse {
+          0%, 100% {
+            transform: translateY(0);
+          }
+          50% {
+            transform: translateY(-2px);
+          }
+        }
+        
+        .leaflet-tooltip-coming {
+          background-color: #3b82f6 !important;
+          color: white !important;
+          border: none !important;
+          border-radius: 0.5rem !important;
+          font-weight: bold !important;
+          font-size: 0.9rem !important;
+          padding: 0.4rem 0.6rem !important;
+          box-shadow: 0 4px 8px rgba(59, 130, 246, 0.3) !important;
+        }
+        
+        .leaflet-tooltip-coming.leaflet-tooltip-top:before {
+          border-top-color: #3b82f6 !important;
+        }
+        
+        .driver-arrival-pulse {
+          animation: circle-pulse 2s infinite !important;
+        }
+        
+        @keyframes circle-pulse {
+          0% {
+            opacity: 0.6;
+            stroke-width: 2;
+          }
+          50% {
+            opacity: 0.3;
+            stroke-width: 4;
+          }
+          100% {
+            opacity: 0.6;
+            stroke-width: 2;
+          }
+        }
       `}</style>
-      <MapContainer
-        center={center}
-        zoom={17}
-        style={{ height: '100%', width: '100%', zIndex: 0 }}
-        zoomControl={false}
-        ref={mapRef}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
+      
+      {SimpleMap && (
+        <SimpleMap
+          center={center}
+          pickup={pickup}
+          dropoff={dropoff}
+          driverLocation={driverLocation}
+          userLocation={userLocation}
+          routeCoordinates={routeCoordinates}
+          icons={icons}
+          rideStatus={rideStatus}
+          isDriverView={isDriverView}
+          mapRef={mapRef}
         />
-        
-        {userLocation && icons.user && (
-          <Marker 
-            position={[userLocation.lat, userLocation.lng]} 
-            icon={icons.user}
-          />
-        )}
-        
-        {pickup && icons.pickup && (
-          <Marker 
-            position={[pickup.lat, pickup.lng]} 
-            icon={icons.pickup}
-          >
-            <Tooltip 
-              permanent={true}
-              direction="top"
-              offset={[0, -20]}
-            >
-              {pickup.address ? extractHouseNumber(pickup.address) : 'აღება'}
-            </Tooltip>
-          </Marker>
-        )}
-        
-        {dropoff && icons.dropoff && (
-          <Marker 
-            position={[dropoff.lat, dropoff.lng]} 
-            icon={icons.dropoff}
-          >
-            <Tooltip 
-              permanent={true}
-              direction="top"
-              offset={[0, -25]}
-              className="leaflet-tooltip-red"
-            >
-              {dropoff.address ? extractHouseNumber(dropoff.address) : 'ჩასვლა'}
-            </Tooltip>
-          </Marker>
-        )}
-        
-        {driverLocation && icons.driver && (
-          <Marker 
-            position={[driverLocation.lat, driverLocation.lng]} 
-            icon={icons.driver}
-          />
-        )}
-        
-        {routeCoordinates.length >= 2 && (
-          <Polyline
-            positions={routeCoordinates}
-            color={rideStatus === 'accepted' || rideStatus === 'arriving' ? '#2563eb' : '#eab308'}
-            weight={6}
-            opacity={0.8}
-            dashArray={rideStatus === 'accepted' || rideStatus === 'arriving' ? '20, 10' : '15, 5'}
-            className={rideStatus === 'in_progress' ? 'animate-pulse' : ''}
-          />
-        )}
-      </MapContainer>
+      )}
       
       {/* Recenter Button */}
       {userLocation && (
@@ -409,6 +430,5 @@ export function MapView({
           </svg>
         </button>
       )}
-    </div>
-  )
+    </div>)
 }

@@ -12,37 +12,6 @@ const io = new Server(server, {
   }
 })
 
-// HTTP endpoint for status updates
-server.on('request', (req, res) => {
-  if (req.url === '/notify-status-update' && req.method === 'POST') {
-    let body = ''
-    req.on('data', chunk => {
-      body += chunk.toString()
-    })
-    req.on('end', () => {
-      try {
-        const { rideId, status, riderId } = JSON.parse(body)
-        console.log('🔄 Status update notification:', { rideId, status, riderId })
-        
-        const riderSocket = activeRiders.get(riderId)
-        if (riderSocket) {
-          console.log('🔄 Sending status update to rider:', riderSocket)
-          io.to(riderSocket).emit('ride-status-update', { rideId, status })
-        }
-        
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ success: true }))
-      } catch (err) {
-        console.log('❌ Error parsing status update:', err)
-        res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'Invalid request' }))
-      }
-    })
-  } else {
-    res.writeHead(404)
-    res.end()
-  }
-})
 
 // Store active drivers and their locations
 const activeDrivers = new Map()
@@ -65,7 +34,7 @@ const calculateDistance = (lat1, lng1, lat2, lng2) => {
 }
 
 // Helper function to find nearby drivers
-const findNearbyDrivers = (pickupLat, pickupLng, radiusKm = 500) => {
+const findNearbyDrivers = (pickupLat, pickupLng, radiusKm = 500, rideClass = null) => {
   const nearbyDrivers = []
   
   console.log('Finding nearby drivers for pickup:', pickupLat, pickupLng)
@@ -79,10 +48,12 @@ const findNearbyDrivers = (pickupLat, pickupLng, radiusKm = 500) => {
         pickupLat, pickupLng,
         driver.current_lat, driver.current_lng
       )
-      console.log('Distance to driver:', distance, 'km')
-      if (distance <= radiusKm) {
+      console.log('Distance to driver:', distance, 'km', 'Class:', driver.car_class, 'Requested Class:', rideClass)
+      
+      // Filter by availability and distance. car_class is optional — if driver has no class set, include them.
+      if (distance <= radiusKm && (!rideClass || !driver.car_class || driver.car_class === rideClass)) {
         nearbyDrivers.push({ driver, socketId })
-        console.log('Driver is nearby!')
+        console.log('Driver is nearby and matches!')
       }
     } else {
       console.log('Driver not available or no location')
@@ -90,6 +61,17 @@ const findNearbyDrivers = (pickupLat, pickupLng, radiusKm = 500) => {
   })
   
   return nearbyDrivers
+}
+
+// Get ALL online available drivers (fallback when no class match)
+const getAllOnlineDrivers = () => {
+  const drivers = []
+  activeDrivers.forEach(({ driver, socketId }) => {
+    if (driver.is_available) {
+      drivers.push({ driver, socketId })
+    }
+  })
+  return drivers
 }
 
 io.on('connection', (socket) => {
@@ -109,25 +91,30 @@ io.on('connection', (socket) => {
   })
 
   // Driver updates location
-  socket.on('update-location', (data) => {
-    const driverData = activeDrivers.get(data.driverId)
-    if (driverData) {
-      driverData.driver.current_lat = data.lat
-      driverData.driver.current_lng = data.lng
-      activeDrivers.set(data.driverId, driverData)
-    }
-  })
-
-  // Driver sends location updates to rider
   socket.on('driver-location-update', (data) => {
     console.log('📍 Driver location update:', data)
-    const riderSocket = activeRiders.get(data.riderId)
-    if (riderSocket) {
-      console.log('📍 Sending driver location to rider:', riderSocket)
-      io.to(riderSocket).emit('driver-location', {
-        rideId: data.rideId,
-        location: data.location
-      })
+    
+    // Update driver's location in active drivers
+    const dId = data.driverId || socket.driverId
+    if (dId) {
+      const driverData = activeDrivers.get(dId)
+      if (driverData) {
+        driverData.driver.current_lat = data.lat
+        driverData.driver.current_lng = data.lng
+        activeDrivers.set(dId, driverData)
+      }
+    }
+    
+    // Send location to rider if ride is active
+    if (data.riderId && data.rideId) {
+      const riderSocket = activeRiders.get(data.riderId)
+      if (riderSocket) {
+        console.log('📍 Sending driver location to rider:', riderSocket)
+        io.to(riderSocket).emit('driver-location', {
+          rideId: data.rideId,
+          location: { lat: data.lat, lng: data.lng }
+        })
+      }
     }
   })
 
@@ -159,19 +146,28 @@ io.on('connection', (socket) => {
     // Store the ride request
     pendingRides.set(ride.id, ride)
     
-    // Find nearby drivers
-    const nearbyDrivers = findNearbyDrivers(ride.pickup_lat, ride.pickup_lng)
-    console.log('Nearby drivers found:', nearbyDrivers.length)
+    // Find nearby drivers with matching class
+    let nearbyDrivers = findNearbyDrivers(ride.pickup_lat, ride.pickup_lng, 500, ride.ride_class)
+    console.log('Nearby drivers found (class-filtered):', nearbyDrivers.length)
+    
+    // FALLBACK: If no class-matched drivers, send to ALL online drivers
+    if (nearbyDrivers.length === 0) {
+      console.log('No class-matched drivers, trying ALL online drivers...')
+      nearbyDrivers = getAllOnlineDrivers()
+      console.log('All online drivers:', nearbyDrivers.length)
+    }
     
     if (nearbyDrivers.length === 0) {
-      console.log('No nearby drivers available')
+      console.log('No online drivers available at all')
       // No drivers available - send no-drivers message
       const riderSocket = activeRiders.get(ride.rider_id)
       if (riderSocket) {
         io.to(riderSocket).emit('no-drivers-available', { rideId: ride.id })
         console.log('Sent no-drivers-available to rider')
       } else {
-        console.log('Rider socket not found for ID:', ride.rider_id)
+        // Also try broadcasting to the requesting socket directly
+        socket.emit('no-drivers-available', { rideId: ride.id })
+        console.log('Rider socket not found for ID:', ride.rider_id, '- sent to requesting socket')
       }
       return
     }
@@ -182,6 +178,13 @@ io.on('connection', (socket) => {
       console.log('Sending to driver socket:', socketId, 'Driver ID:', driver.id)
       io.to(socketId).emit('ride-request', ride)
     })
+
+    // Notify rider that drivers are receiving their request
+    const riderSocket = activeRiders.get(ride.rider_id)
+    if (riderSocket) {
+      console.log('Notifying rider that drivers are viewing their request')
+      io.to(riderSocket).emit('drivers-viewing', { rideId: ride.id, driverCount: nearbyDrivers.length })
+    }
 
     // Set timeout for ride request (30 seconds)
     setTimeout(() => {
@@ -294,8 +297,19 @@ io.on('connection', (socket) => {
   })
 })
 
-// Handle POST requests for ride requests
+// Handle HTTP requests
 server.on('request', (req, res) => {
+  // Enable CORS
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(200)
+    res.end()
+    return
+  }
+
   if (req.method === 'POST' && req.url === '/request-ride') {
     let body = ''
     req.on('data', chunk => {
@@ -305,35 +319,38 @@ server.on('request', (req, res) => {
     req.on('end', () => {
       try {
         const ride = JSON.parse(body)
-        console.log('Received ride request via HTTP:', ride)
+        console.log('🚗 Received ride request via HTTP:', ride)
         
         // Store the ride request
         pendingRides.set(ride.id, ride)
         
-        // Find nearby drivers
-        const nearbyDrivers = findNearbyDrivers(ride.pickup_lat, ride.pickup_lng)
-        console.log('Nearby drivers found:', nearbyDrivers.length)
+        // Find nearby drivers with matching class
+        let nearbyDrivers = findNearbyDrivers(ride.pickup_lat, ride.pickup_lng, 500, ride.ride_class)
+        console.log('🚗 Nearby drivers found (class-filtered):', nearbyDrivers.length)
+        
+        // FALLBACK: If no class-matched drivers, send to ALL online drivers
+        if (nearbyDrivers.length === 0) {
+          console.log('🚗 No class-matched drivers, trying ALL online drivers...')
+          nearbyDrivers = getAllOnlineDrivers()
+          console.log('🚗 All online drivers:', nearbyDrivers.length)
+        }
         
         if (nearbyDrivers.length === 0) {
-          console.log('No nearby drivers available')
-          if (!res.headersSent) {
-            res.writeHead(404, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ error: 'No drivers available' }))
-          }
+          console.log('❌ No online drivers available at all')
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'No drivers available' }))
           return
         }
 
-        console.log('Sending ride request to drivers:', nearbyDrivers.map(d => d.driver.id))
+        console.log('🚗 Sending ride request to drivers:', nearbyDrivers.map(d => d.driver.id))
         // Send ride request to nearby drivers
         nearbyDrivers.forEach(({ socketId, driver }) => {
-          console.log('Sending to driver socket:', socketId, 'Driver ID:', driver.id)
+          console.log('🚗 Sending to driver socket:', socketId, 'Driver ID:', driver.id)
           io.to(socketId).emit('ride-request', ride)
         })
 
-        if (!res.headersSent) {
-          res.writeHead(200, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ success: true, driversNotified: nearbyDrivers.length }))
-        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true, driversNotified: nearbyDrivers.length }))
         
         // Set timeout for ride request (30 seconds)
         setTimeout(() => {
@@ -346,14 +363,57 @@ server.on('request', (req, res) => {
           }
         }, 30000)
       } catch (error) {
-        console.error('Error processing ride request:', error)
+        console.error('❌ Error processing ride request:', error)
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Invalid request' }))
+      }
+    })
+  } else if (req.method === 'POST' && req.url === '/notify-status-update') {
+    let body = ''
+    req.on('data', chunk => {
+      body += chunk.toString()
+    })
+    req.on('end', () => {
+      try {
+        const { rideId, status, riderId } = JSON.parse(body)
+        console.log('🔄 Status update notification received:', { rideId, status, riderId })
+        console.log('🔄 Active riders:', Array.from(activeRiders.keys()))
+        
+        const riderSocket = activeRiders.get(riderId)
+        console.log('🔄 Looking for rider socket for riderId:', riderId, 'Found:', riderSocket)
+        
+        if (riderSocket) {
+          console.log('🔄 Sending status update to rider socket:', riderSocket)
+          
+          // Find the ride in pending rides or create a basic ride object
+          let rideData = pendingRides.get(rideId)
+          if (!rideData) {
+            // Create basic ride data for status update
+            rideData = { id: rideId, status, rider_id: riderId }
+            console.log('🔄 Created new ride data for status update')
+          } else {
+            rideData.status = status
+            console.log('🔄 Updated existing ride data status to:', status)
+          }
+          
+          console.log('🔄 Emitting ride-status-update with data:', { status, rideId, riderId })
+          io.to(riderSocket).emit('ride-status-update', { status, ride: rideData })
+          console.log('✅ Status update sent with ride data:', { status, rideId })
+        } else {
+          console.log('❌ No rider socket found for riderId:', riderId)
+        }
+        
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true }))
+      } catch (err) {
+        console.log('❌ Error parsing status update:', err)
         res.writeHead(400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'Invalid request' }))
       }
     })
   } else {
-    res.writeHead(404)
-    res.end()
+    res.writeHead(404, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'Endpoint not found' }))
   }
 })
 

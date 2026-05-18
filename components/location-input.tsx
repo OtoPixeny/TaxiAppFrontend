@@ -89,7 +89,7 @@ export function LocationInput({
       navigator.geolocation.getCurrentPosition(
         async (position) => {
           const { latitude, longitude } = position.coords
-          
+
           // Reverse geocode
           try {
             const response = await fetch(
@@ -97,7 +97,7 @@ export function LocationInput({
             )
             const data = await response.json()
             const address = data.display_name?.split(',').slice(0, 3).join(',') || 'ჩემი ადგილმდებარეობა'
-            
+
             onChange({
               lat: latitude,
               lng: longitude,
@@ -129,10 +129,9 @@ export function LocationInput({
   return (
     <div className="relative">
       <div className="flex items-center gap-3 bg-secondary rounded-xl px-4 py-auto min-h-[48px]">
-        <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
-          icon === 'pickup' ? 'bg-green-500' : 'bg-red-500'
-        }`} />
-        
+        <div className={`w-3 h-3 rounded-full flex-shrink-0 ${icon === 'pickup' ? 'bg-green-500' : 'bg-red-500'
+          }`} />
+
         <input
           type="text"
           value={query}
@@ -154,6 +153,8 @@ export function LocationInput({
           placeholder={placeholder}
           autoFocus={autoFocus}
           className="flex-1 bg-transparent outline-none text-foreground placeholder:text-muted-foreground"
+          suppressHydrationWarning
+          data-fdprocessedid={undefined}
         />
 
         {query ? (

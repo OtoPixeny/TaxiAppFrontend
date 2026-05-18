@@ -11,10 +11,15 @@ export interface Profile {
 export interface Driver {
   id: string
   user_id: string
+  full_name?: string
+  phone?: string
+  email?: string
+  car_make?: string
   car_model: string
   car_color: string
   car_plate: string
   license_number: string
+  car_class: 'economy' | 'comfort' | 'xl'
   is_available: boolean
   current_lat: number | null
   current_lng: number | null
@@ -28,7 +33,8 @@ export interface Ride {
   id: string
   rider_id: string
   driver_id: string | null
-  status: 'pending' | 'accepted' | 'arriving' | 'in_progress' | 'completed' | 'cancelled'
+  status: 'pending' | 'drivers-viewing' | 'accepted' | 'arriving' | 'in_progress' | 'completed' | 'cancelled'
+  ride_class: 'economy' | 'comfort' | 'xl'
   pickup_address: string
   pickup_lat: number
   pickup_lng: number

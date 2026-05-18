@@ -9,8 +9,15 @@ import { cookies } from 'next/headers'
 export async function createClient() {
   const cookieStore = await cookies()
 
+  // Use a fast-failing local URL if the environment variable is still the fake one
+  // This prevents the server from hanging for 10 seconds on DNS resolution
+  let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  if (supabaseUrl.includes('urnudodtwuduggewgxnd')) {
+    supabaseUrl = 'http://127.0.0.1:54321'
+  }
+
   return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    supabaseUrl,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {

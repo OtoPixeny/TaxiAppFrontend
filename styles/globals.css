@@ -123,3 +123,10 @@
     @apply bg-background text-foreground;
   }
 }
+
+
+
+
+.leaflet-bottom ,.leaflet-right{
+  display: none !important;
+}

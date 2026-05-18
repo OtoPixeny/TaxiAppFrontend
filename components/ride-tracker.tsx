@@ -17,7 +17,7 @@ export function RideTracker({ ride }: RideTrackerProps) {
   const [currentRide, setCurrentRide] = useState<Ride>(ride)
   
   // Listen for socket updates
-  const { rideStatus, socket, driverLocation, acceptedRide } = useSocketContext()
+  const { rideStatus, socket, driverLocation, acceptedRide, setDriverLocation } = useSocketContext()
 
   // Connect rider to socket when component mounts
   useEffect(() => {
@@ -29,6 +29,8 @@ export function RideTracker({ ride }: RideTrackerProps) {
 
   // Update ride status when socket receives update
   useEffect(() => {
+    console.log('🔄 RideTracker status check:', { rideStatus, currentStatus: currentRide.status })
+    
     if (rideStatus === 'accepted' && currentRide.status === 'pending') {
       console.log('Ride accepted via socket in RideTracker, updating status')
       if (acceptedRide) {
@@ -36,6 +38,18 @@ export function RideTracker({ ride }: RideTrackerProps) {
       } else {
         setCurrentRide(prev => ({ ...prev, status: 'accepted' }))
       }
+    } else if (rideStatus === 'arriving' && currentRide.status === 'accepted') {
+      console.log('🚗 Driver arrived via socket in RideTracker, updating status to arriving')
+      setCurrentRide(prev => ({ ...prev, status: 'arriving' }))
+      // When driver arrives, set driver location to pickup location
+      setDriverLocation({ lat: currentRide.pickup_lat, lng: currentRide.pickup_lng })
+      console.log('📍 Set driver location to pickup:', currentRide.pickup_lat, currentRide.pickup_lng)
+    } else if (rideStatus === 'in_progress' && (currentRide.status === 'arriving' || currentRide.status === 'accepted')) {
+      console.log('🚀 Trip started via socket in RideTracker, updating status to in_progress')
+      setCurrentRide(prev => ({ ...prev, status: 'in_progress' }))
+    } else if (rideStatus === 'completed' && currentRide.status === 'in_progress') {
+      console.log('✅ Trip completed via socket in RideTracker, updating status to completed')
+      setCurrentRide(prev => ({ ...prev, status: 'completed' }))
     }
   }, [rideStatus, currentRide.status, acceptedRide])
 
@@ -85,8 +99,28 @@ export function RideTracker({ ride }: RideTrackerProps) {
         pickup={pickup}
         dropoff={dropoff}
         driverLocation={driverLocation}
+        rideStatus={currentRide.status}
         className="flex-1"
       />
+      
+      {/* Debug Info - Remove in production */}
+      {process.env.NODE_ENV === 'development' && (
+        <div className="absolute top-20 left-4 bg-black/80 text-white p-2 rounded text-xs z-50">
+          <div>Ride Status: {currentRide.status}</div>
+          <div>Driver Location: {driverLocation ? `${driverLocation.lat.toFixed(4)}, ${driverLocation.lng.toFixed(4)}` : 'null'}</div>
+          <div>Socket Connected: {socket?.connected ? '✅' : '❌'}</div>
+          <button 
+            onClick={() => {
+              console.log('🧪 Manually setting driver location to pickup')
+              setDriverLocation({ lat: currentRide.pickup_lat, lng: currentRide.pickup_lng })
+              setCurrentRide(prev => ({ ...prev, status: 'arriving' }))
+            }}
+            className="mt-2 bg-green-600 px-2 py-1 rounded text-xs"
+          >
+            Set Driver at Pickup
+          </button>
+        </div>
+      )}
 
       {/* Bottom Sheet */}
       <BottomSheet snapPoints={[0.4, 0.65]} defaultSnap={0}>

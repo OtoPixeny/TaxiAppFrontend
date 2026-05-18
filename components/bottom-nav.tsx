@@ -14,7 +14,7 @@ export function BottomNav() {
   const pathname = usePathname()
 
   return (
-    <nav style={{display:'none'}} className="none bottom-0 left-0 right-0 bg-card border-t border-border safe-bottom z-[1002] h-auto min-h-[80px]">
+    <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border safe-bottom z-[1002] h-auto min-h-[80px]">
       <div className="flex items-center justify-around py-auto min-h-[80px] h-full px-4">
         {navItems.map((item) => {
           const isActive = pathname === item.href

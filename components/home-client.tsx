@@ -10,6 +10,7 @@ import { RideBooking } from './ride-booking'
 import { ActiveRide } from './active-ride'
 import { BottomNav } from './bottom-nav'
 import { useSocketContext } from '@/contexts/socket-context'
+import { getCurrentUser } from '@/lib/auth-client'
 import type { Ride, Profile, Location } from '@/lib/types'
 
 interface HomeClientProps {
@@ -18,6 +19,7 @@ interface HomeClientProps {
 }
 
 export function HomeClient({ activeRide, profile }: HomeClientProps) {
+  const [userProfile, setUserProfile] = useState<any>(null)
   const router = useRouter()
   const [pickup, setPickup] = useState<Location | null>(null)
   const [dropoff, setDropoff] = useState<Location | null>(null)
@@ -25,27 +27,40 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
   const [driverLocation, setDriverLocation] = useState<Location | null>(null)
   const [sheetSnap, setSheetSnap] = useState(0)
   const [currentActiveRide, setCurrentActiveRide] = useState<Ride | null>(activeRide)
-  
+
   // Listen for socket updates
-  const { rideStatus, socket } = useSocketContext()
+  const { rideStatus, socket, acceptedRide } = useSocketContext()
+
+  // Check for user session on client side
+  useEffect(() => {
+    const checkUser = async () => {
+      const user = await getCurrentUser()
+      setUserProfile(user)
+    }
+    checkUser()
+  }, [])
 
   // Connect rider to socket when profile is available
   useEffect(() => {
-    if (profile?.id && socket?.connected) {
-      console.log('🏃 Connecting rider to socket:', profile.id)
-      socket.emit('rider-connect', profile.id)
+    const effectiveProfile = userProfile || profile
+    if (effectiveProfile?.id && socket?.connected) {
+      console.log('🏃 Connecting rider to socket:', effectiveProfile.id)
+      socket.emit('rider-connect', effectiveProfile.id)
     }
-  }, [profile?.id, socket?.connected])
+  }, [profile?.id, userProfile?.id, socket?.connected])
 
   // Update ride status when socket receives update
   useEffect(() => {
     if (!currentActiveRide || !rideStatus) return
-    
+
     console.log('Socket status update:', rideStatus, 'Current ride status:', currentActiveRide.status)
-    
-    if (rideStatus === 'accepted' && currentActiveRide.status === 'pending') {
+
+    if (rideStatus === 'drivers-viewing' && currentActiveRide.status === 'pending') {
+      console.log('Drivers are viewing ride request via socket, updating status')
+      setCurrentActiveRide(prev => prev ? { ...prev, status: 'drivers-viewing' } : null)
+    } else if (rideStatus === 'accepted' && (currentActiveRide.status === 'pending' || currentActiveRide.status === 'drivers-viewing')) {
       console.log('Ride accepted via socket in HomeClient, updating status')
-      setCurrentActiveRide(prev => prev ? { ...prev, status: 'accepted' } : null)
+      setCurrentActiveRide(acceptedRide || (prev => prev ? { ...prev, status: 'accepted' } : null))
     } else if (rideStatus === 'arriving' && currentActiveRide.status === 'accepted') {
       console.log('Driver arriving via socket, updating status')
       setCurrentActiveRide(prev => prev ? { ...prev, status: 'arriving' } : null)
@@ -56,7 +71,7 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
       console.log('Trip completed via socket, updating status')
       setCurrentActiveRide(prev => prev ? { ...prev, status: 'completed' } : null)
     }
-  }, [rideStatus, currentActiveRide])
+  }, [rideStatus, currentActiveRide, acceptedRide])
 
   // Get user's current location
   useEffect(() => {
@@ -80,6 +95,34 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
   useEffect(() => {
     setCurrentActiveRide(activeRide)
   }, [activeRide])
+
+  // Poll for active ride updates every 5 seconds when there's an active ride
+  useEffect(() => {
+    if (!currentActiveRide || currentActiveRide.status === 'completed') return
+
+    const interval = setInterval(async () => {
+      try {
+        const response = await fetch('/api/rides/active', {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        })
+
+        if (response.ok) {
+          const data = await response.json()
+          if (data.ride && data.ride.status !== currentActiveRide.status) {
+            console.log('🔄 Ride status updated via polling:', data.ride.status)
+            setCurrentActiveRide(data.ride)
+          }
+        }
+      } catch (error) {
+        console.error('Error polling ride status:', error)
+      }
+    }, 5000)
+
+    return () => clearInterval(interval)
+  }, [currentActiveRide])
 
   // Set up locations from active ride
   useEffect(() => {
@@ -129,19 +172,19 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
       {/* Header */}
       <header className="absolute top-0 left-0 right-0 z-[1000] safe-top pointer-events-none">
         <div className="flex items-center justify-between px-4 py-3">
-          <Link 
+          <Link
             href="/profile"
             className="w-10 h-10 bg-card rounded-xl flex items-center justify-center shadow-lg pointer-events-auto"
           >
             <Menu className="w-5 h-5 text-foreground" />
           </Link>
-          
+
           <div className="bg-card px-4 py-2 rounded-xl shadow-lg pointer-events-auto">
             <span className="font-bold text-primary">Batumi</span>
             <span className="font-bold text-foreground">.Go</span>
           </div>
 
-          {profile ? (
+          {(userProfile || profile) ? (
             <Link
               href="/profile"
               className="w-10 h-10 rounded-full flex items-center justify-center font-bold pointer-events-auto"
@@ -176,7 +219,13 @@ export function HomeClient({ activeRide, profile }: HomeClientProps) {
         {currentActiveRide ? (
           <ActiveRide ride={currentActiveRide} onCancel={handleRideCancel} />
         ) : (
-          <RideBooking onLocationsChange={handleLocationsChange} onSheetExpand={handleSheetExpand} onSheetMinimize={handleSheetMinimize} />
+          <RideBooking
+            onLocationsChange={handleLocationsChange}
+            onSheetExpand={handleSheetExpand}
+            onSheetMinimize={handleSheetMinimize}
+            profile={userProfile || profile}
+            onRideCreated={(ride) => setCurrentActiveRide(ride)}
+          />
         )}
       </BottomSheet>
 

@@ -39,6 +39,8 @@ const SocketHandler = (req: NextApiRequest, res: NextApiResponseWithSocket) => {
     const activeRiders = new Map<string, string>()
     // Store pending ride requests
     const pendingRides = new Map<string, Ride>()
+    // Store active rides (driver -> rider mapping)
+    const driverRiderMap = new Map<string, string>() // driverId -> riderId
 
     // Helper function to calculate distance between two points
     const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
@@ -100,6 +102,38 @@ const SocketHandler = (req: NextApiRequest, res: NextApiResponseWithSocket) => {
           driverData.driver.current_lat = data.lat
           driverData.driver.current_lng = data.lng
           activeDrivers.set(data.driverId, driverData)
+          
+          // Send location update to the specific rider who has a ride with this driver
+          console.log('📍 Driver location updated:', data.driverId, 'at', data.lat, data.lng)
+          
+          const riderId = driverRiderMap.get(data.driverId)
+          if (riderId) {
+            const riderSocketId = activeRiders.get(riderId)
+            if (riderSocketId) {
+              console.log('📤 Sending driver location to rider:', riderId)
+              io.to(riderSocketId).emit('driver-location-update', {
+                location: {
+                  lat: data.lat,
+                  lng: data.lng
+                },
+                driverId: data.driverId,
+                riderId: riderId
+              })
+            }
+          } else {
+            // For demo purposes, send to all riders if no specific mapping exists
+            console.log('⚠️ No specific rider found for driver, sending to all riders')
+            activeRiders.forEach((riderSocketId, rId) => {
+              io.to(riderSocketId).emit('driver-location-update', {
+                location: {
+                  lat: data.lat,
+                  lng: data.lng
+                },
+                driverId: data.driverId,
+                riderId: rId
+              })
+            })
+          }
         }
       })
 
@@ -181,6 +215,10 @@ const SocketHandler = (req: NextApiRequest, res: NextApiResponseWithSocket) => {
           // Update driver availability to false (they're now busy)
           driverData.driver.is_available = false
           activeDrivers.set(data.driverId, driverData)
+          
+          // Create driver-rider mapping for location updates
+          driverRiderMap.set(data.driverId, ride.rider_id)
+          console.log('🔗 Created driver-rider mapping:', data.driverId, '->', ride.rider_id)
         }
 
         // Remove from pending rides
@@ -241,12 +279,92 @@ const SocketHandler = (req: NextApiRequest, res: NextApiResponseWithSocket) => {
         activeDrivers.delete(driverId)
       })
 
+      // Mock driver simulation for testing
+      socket.on('start-mock-driver', (data: { riderId: string, pickupLat: number, pickupLng: number }) => {
+        console.log('🤖 Starting mock driver for rider:', data.riderId)
+        
+        const mockDriverId = 'mock-driver-' + Date.now()
+        const mockDriver: Driver = {
+          id: mockDriverId,
+          user_id: mockDriverId,
+          full_name: 'Mock Driver',
+          phone: '555000000',
+          email: 'mock@driver.com',
+          car_make: 'Toyota',
+          car_model: 'Camry',
+          car_color: 'White',
+          car_plate: 'MOCK123',
+          license_number: 'MOCK-LICENSE-123',
+          rating: 4.8,
+          total_rides: 150,
+          is_available: false,
+          current_lat: data.pickupLat + 0.01, // Start slightly away from pickup
+          current_lng: data.pickupLng + 0.01,
+          created_at: new Date().toISOString()
+        }
+        
+        // Add mock driver to active drivers
+        activeDrivers.set(mockDriverId, { driver: mockDriver, socketId: socket.id })
+        
+        // Create driver-rider mapping
+        driverRiderMap.set(mockDriverId, data.riderId)
+        
+        // Simulate driver moving towards pickup
+        let currentLat = mockDriver.current_lat!
+        let currentLng = mockDriver.current_lng!
+        const targetLat = data.pickupLat
+        const targetLng = data.pickupLng
+        
+        const moveInterval = setInterval(() => {
+          // Move driver closer to pickup
+          const step = 0.002 // Small step towards target
+          const latDiff = targetLat - currentLat
+          const lngDiff = targetLng - currentLng
+          
+          if (Math.abs(latDiff) > 0.001 || Math.abs(lngDiff) > 0.001) {
+            currentLat += (latDiff > 0 ? 1 : -1) * Math.min(step, Math.abs(latDiff))
+            currentLng += (lngDiff > 0 ? 1 : -1) * Math.min(step, Math.abs(lngDiff))
+            
+            // Update driver location
+            mockDriver.current_lat = currentLat
+            mockDriver.current_lng = currentLng
+            
+            // Send location update to rider
+            const riderSocketId = activeRiders.get(data.riderId)
+            if (riderSocketId) {
+              io.to(riderSocketId).emit('driver-location-update', {
+                location: {
+                  lat: currentLat,
+                  lng: currentLng
+                },
+                driverId: mockDriverId,
+                riderId: data.riderId
+              })
+              
+              console.log('🤖 Mock driver location sent:', currentLat, currentLng)
+            }
+          } else {
+            // Driver arrived at pickup
+            clearInterval(moveInterval)
+            console.log('🎉 Mock driver arrived at pickup!')
+          }
+        }, 2000) // Update every 2 seconds
+        
+        // Clean up after 30 seconds
+        setTimeout(() => {
+          clearInterval(moveInterval)
+          activeDrivers.delete(mockDriverId)
+          driverRiderMap.delete(mockDriverId)
+        }, 30000)
+      })
+
       // Handle disconnection
       socket.on('disconnect', () => {
         console.log('Client disconnected:', socket.id)
         
         if (socket.driverId) {
           activeDrivers.delete(socket.driverId)
+          driverRiderMap.delete(socket.driverId)
         }
         
         if (socket.riderId) {

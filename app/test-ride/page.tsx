@@ -23,7 +23,7 @@ export default function TestRidePage() {
   useEffect(() => {
     addLog('🚀 Initializing socket connection...')
     
-    const socketInstance = io('http://localhost:3002', {
+    const socketInstance = io('http://localhost:3003', {
       transports: ['websocket', 'polling']
     })
 

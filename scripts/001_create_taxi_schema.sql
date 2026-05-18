@@ -87,6 +87,10 @@ CREATE POLICY "profiles_select_own" ON public.profiles FOR SELECT USING (auth.ui
 CREATE POLICY "profiles_insert_own" ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
 CREATE POLICY "profiles_update_own" ON public.profiles FOR UPDATE USING (auth.uid() = id);
 CREATE POLICY "profiles_select_public" ON public.profiles FOR SELECT USING (true);
+CREATE POLICY "profiles_select_for_drivers" ON public.profiles FOR SELECT USING (
+  auth.uid() IN (SELECT user_id FROM public.drivers) AND 
+  id IN (SELECT rider_id FROM public.rides WHERE driver_id IN (SELECT id FROM public.drivers WHERE user_id = auth.uid()))
+);
 
 -- Drivers policies
 CREATE POLICY "drivers_select_all" ON public.drivers FOR SELECT USING (true);

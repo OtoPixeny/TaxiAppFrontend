@@ -26,9 +26,9 @@ export const useSocket = (role: 'rider' | 'driver', userId?: string): UseSocketR
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    console.log('Initializing socket connection to port 3002')
+    console.log('Initializing socket connection to port 3003')
     console.log('Socket params:', { role, userId })
-    const socketInstance = io('http://localhost:3002', {
+    const socketInstance = io('http://localhost:3003', {
       transports: ['websocket', 'polling'],
       forceNew: true
     })

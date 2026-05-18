@@ -15,15 +15,16 @@ interface RideBookingProps {
   onSheetExpand?: () => void
   onSheetMinimize?: () => void
   profile?: Profile | null
+  onRideCreated?: (ride: any) => void
 }
 
 const rideOptions = [
-  { id: 'economy', name: 'ეკონომი', description: 'იაფი და სწრაფი', multiplier: 1 },
-  { id: 'comfort', name: 'კომფორტი', description: 'მეტი სივრცე', multiplier: 1.5 },
-  { id: 'xl', name: 'XL', description: '4+ მგზავრი', multiplier: 2 },
+  { id: 'economy', name: 'Economy', description: 'Affordable & Quick', multiplier: 1 },
+  { id: 'comfort', name: 'Comfort', description: 'Extra Space & Comfort', multiplier: 1.5 },
+  { id: 'xl', name: 'XL', description: '4+ Passengers', multiplier: 2 },
 ]
 
-export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize, profile }: RideBookingProps) {
+export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize, profile, onRideCreated }: RideBookingProps) {
   const router = useRouter()
   const [pickup, setPickup] = useState<Location | null>(null)
   const [dropoff, setDropoff] = useState<Location | null>(null)
@@ -32,7 +33,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
   const [step, setStep] = useState<'location' | 'options' | 'confirm'>('location')
   const [isPending, startTransition] = useTransition()
   
-  const { requestRide, isConnected } = useSocketContext()
+  const { requestRide, isConnected, connectAsRider } = useSocketContext()
 
   const handlePickupChange = (location: Location | null) => {
     setPickup(location)
@@ -87,6 +88,8 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
         distance_km: distance,
         duration_minutes: estimatedDuration,
         payment_method: paymentMethod,
+        ride_class: selectedOption as 'economy' | 'comfort' | 'xl',
+        rider_id: profile?.id
       })
 
       if (result.error) {
@@ -96,35 +99,27 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
         return
       }
 
-      // Send ride request via socket
-      if (result.ride) {
-        console.log('Ride created, checking socket connection...')
+      // Connect as rider and send ride request to drivers via socket
+      if (result.ride && profile?.id) {
+        console.log('📝 Ride created successfully, connecting as rider and notifying drivers')
         
-        if (isConnected) {
-          console.log('✅ Socket connected, sending ride request:', result.ride)
+        // First connect as rider
+        connectAsRider(profile.id)
+        
+        // Small delay to ensure connection is established
+        setTimeout(() => {
           requestRide(result.ride)
-        } else {
-          console.log('⏳ Socket not connected, waiting...')
-          
-          // Wait for socket to connect (max 5 seconds)
-          let attempts = 0
-          const checkInterval = setInterval(() => {
-            attempts++
-            console.log(`Checking connection... attempt ${attempts}`)
-            
-            if (isConnected) {
-              console.log('✅ Socket reconnected, sending ride request:', result.ride)
-              requestRide(result.ride)
-              clearInterval(checkInterval)
-            } else if (attempts >= 10) { // 10 attempts * 500ms = 5 seconds
-              console.log('❌ Socket failed to connect, ride request not sent')
-              clearInterval(checkInterval)
-            }
-          }, 500)
+        }, 500)
+        
+        // Trigger UI update directly without refreshing page
+        if (onRideCreated) {
+          onRideCreated(result.ride)
         }
       }
 
-      router.push('/ride/' + result.ride?.id)
+      // We are already on home page, so no need to router.push('/') or refresh
+      // router.push('/')
+      // router.refresh()
     })
   }
 
@@ -132,11 +127,11 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
     <div className="space-y-4 mb-5">
       {step === 'location' && (
         <>
-          <h2 className="text-xl font-bold text-foreground">Whare To?</h2>
+          <h2 className="text-2xl font-bold text-foreground mb-6">Where To?</h2>
           
           <div className="space-y-3">
             <LocationInput
-              placeholder="from?"
+              placeholder="Pickup location"
               value={pickup}
               onChange={handlePickupChange}
               icon="pickup"
@@ -144,7 +139,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
               onBlur={() => onSheetMinimize?.()}
             />
             <LocationInput
-              placeholder="to?"
+              placeholder="Dropoff location"
               value={dropoff}
               onChange={handleDropoffChange}
               icon="dropoff"
@@ -158,7 +153,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
               onClick={handleContinue}
               className="w-full bg-primary text-primary-foreground py-auto rounded-xl font-semibold flex items-center justify-center gap-2 min-h-[56px]"
             >
-              გაგრძელება
+              Continue
               <ArrowRight className="w-5 h-5" />
             </button>
           )}
@@ -167,17 +162,17 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
 
       {step === 'options' && (
         <>
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-foreground">აირჩიე მანქანა</h2>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-bold text-foreground">Choose Your Ride</h2>
             <button
               onClick={() => setStep('location')}
-              className="text-sm text-primary"
+              className="text-sm text-primary hover:text-primary/80 transition-colors font-medium"
             >
-              შეცვლა
+              Change
             </button>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-4">
             {rideOptions.map((option) => (
               <RideOption
                 key={option.id}
@@ -194,30 +189,30 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
 
           <button
             onClick={handleContinue}
-            className="w-full bg-primary text-primary-foreground py-auto rounded-2xl font-semibold min-h-[56px]"
+            className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-semibold text-lg hover:bg-primary/90 transition-colors min-h-[56px]"
           >
-            შეკვეთა - {estimatedPrice.toFixed(2)} ₾
+            Book Ride - {estimatedPrice.toFixed(2)} ₾
           </button>
         </>
       )}
 
       {step === 'confirm' && (
         <>
-          <h2 className="text-xl font-bold text-foreground">დაადასტურე შეკვეთა</h2>
+          <h2 className="text-2xl font-bold text-foreground mb-6">Confirm Your Ride</h2>
 
           {/* Route Summary */}
           <div className="bg-secondary rounded-2xl p-4 space-y-3">
             <div className="flex items-start gap-3">
               <div className="w-3 h-3 rounded-xl bg-green-500 mt-1.5" />
               <div>
-                <div className="text-xs text-muted-foreground">საიდან</div>
+                <div className="text-xs text-muted-foreground">From</div>
                 <div className="font-medium">{pickup?.address}</div>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <div className="w-3 h-3 rounded-xl bg-red-500 mt-1.5" />
               <div>
-                <div className="text-xs text-muted-foreground">სად</div>
+                <div className="text-xs text-muted-foreground">To</div>
                 <div className="font-medium">{dropoff?.address}</div>
               </div>
             </div>
@@ -225,7 +220,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
 
           {/* Payment Method */}
           <div className="space-y-2">
-            <div className="text-sm font-medium text-muted-foreground">გადახდის მეთოდი</div>
+            <div className="text-sm font-medium text-muted-foreground mb-3">Payment Method</div>
             <div className="flex gap-3">
               <button
                 onClick={() => setPaymentMethod('cash')}
@@ -236,7 +231,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
                 }`}
               >
                 <Banknote className="w-5 h-5" />
-                ნაღდი
+                Cash
               </button>
               <button
                 onClick={() => setPaymentMethod('card')}
@@ -247,7 +242,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
                 }`}
               >
                 <CreditCard className="w-5 h-5" />
-                ბარათი
+                Card
               </button>
             </div>
           </div>
@@ -255,11 +250,11 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
           {/* Price Summary */}
           <div className="bg-secondary rounded-2xl p-4">
             <div className="flex justify-between items-center">
-              <span className="text-muted-foreground">სავარაუდო ფასი</span>
+              <span className="text-muted-foreground">Estimated Price</span>
               <span className="text-2xl font-bold">{estimatedPrice.toFixed(2)} ₾</span>
             </div>
             <div className="text-sm text-muted-foreground mt-1">
-              {distance.toFixed(1)} კმ • ~{estimatedDuration} წუთი
+              {distance.toFixed(1)} km • ~{estimatedDuration} min
             </div>
           </div>
 
@@ -268,7 +263,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
               onClick={() => setStep('options')}
               className="flex-1 bg-secondary text-foreground py-auto rounded-2xl font-semibold min-h-[56px]"
             >
-              უკან
+              Back
             </button>
             <button
               onClick={handleBook}
@@ -278,7 +273,7 @@ export function RideBooking({ onLocationsChange, onSheetExpand, onSheetMinimize,
               {isPending ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
-                'დადასტურება'
+                'Confirm'
               )}
             </button>
           </div>
