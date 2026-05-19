@@ -46,7 +46,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     }
     
     // Create real socket instance with better error handling
-    const socketInstance = io(process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3002', {
+    const socketInstance = io(process.env.NEXT_PUBLIC_SOCKET_URL || 'https://taxiappfrontend.onrender.com', {
       autoConnect: false, // Don't auto-connect immediately
       reconnection: true,
       reconnectionDelay: 2000,
